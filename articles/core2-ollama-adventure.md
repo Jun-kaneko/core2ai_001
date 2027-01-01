@@ -6,18 +6,24 @@ topics: ["m5stack", "ollama", "esp32", "platformio", "claudecode"]
 published: false
 ---
 
-手のひらサイズのM5Stack Core2(Core2)で、遊ぶたびに話が変わる冒険ゲームを作りました。
-
-物語を書くのは、家のMacで動くOllamaです。クラウドのAIは使っていないので、利用料はかからず、話の内容が外に出ることもありません。
-
-実装は、前回の記事と同じくClaude Codeに任せました。
+前回の記事では、仕様を知らないM5Stack Core2(Core2)のアプリを、Claude Codeに任せて作りました。
 
 https://zenn.dev/kanekonkon/articles/392779a25a6629
+
+今回はその続きです。同じCore2で、遊ぶたびに話が変わる冒険ゲームを作りました。実装は、今回もClaude Codeに任せています。
+
+物語を書くのは、家のMacで動くOllamaです。クラウドのAIは使っていないので、利用料はかからず、話の内容が外に出ることもありません。
 
 ![舞台選び、待っている間の本、場面と3つの選択肢、サイコロの画面](/images/core2-ollama-adventure/screens.png)
 *実機から取り出した画面。この図の物語は、画面を作るための仮のもの。舞台選びの画面は、点数を付ける前の版*
 
-この記事では、しくみ、つなぎ方、小さなモデルに話を続けさせる工夫、つまずいた点をまとめます。
+前回はBluetoothでClaudeアプリとつなぎましたが、今回はWi-Fiで自作のプログラムとつなぎます。この記事では、そのしくみと、小さなモデルに話を続けさせる工夫、つまずいた点をまとめます。
+
+次の内容は前回の記事に書いたので、ここでは省きます。
+
+- [ツールの入れ方、Core2の版の確認、書き込み方](https://zenn.dev/kanekonkon/articles/392779a25a6629#%E7%92%B0%E5%A2%83%E6%A7%8B%E7%AF%89)
+- [PCでのテストと、画面をPNGにする方法](https://zenn.dev/kanekonkon/articles/392779a25a6629#%E5%8B%95%E4%BD%9C%E3%82%92%E7%A2%BA%E3%81%8B%E3%82%81%E3%82%8B%E5%B7%A5%E5%A4%AB)
+- [AIと人の分担](https://zenn.dev/kanekonkon/articles/392779a25a6629#ai%E3%81%A8%E3%81%AE%E9%80%B2%E3%82%81%E6%96%B9)
 
 ## できること
 
@@ -55,6 +61,8 @@ Ollamaを家のネットワークに直接公開すれば、中継プログラ�
 | Python | 3.15.3(追加のライブラリは不要) |
 | Wi-Fi | 2.4GHz(Core2は5GHzにつながらない) |
 
+PlatformIOの入れ方と、Core2の版の見分け方は、[前回の「環境構築」](https://zenn.dev/kanekonkon/articles/392779a25a6629#%E7%92%B0%E5%A2%83%E6%A7%8B%E7%AF%89)を見てください。
+
 ## 動かし方
 
 <!-- リポジトリを公開したら、ここにURLとgit cloneの手順を入れる -->
@@ -85,6 +93,8 @@ tools/relay.sh
 tools/relay.sh status
 pio run -t upload
 ```
+
+書き込むと、Core2に今入っているソフトは上書きされます。前回の端末を入れている場合も同じです。残す方法と、書き込み先のポートを指定する方法は、[前回の「環境構築」](https://zenn.dev/kanekonkon/articles/392779a25a6629#%E7%92%B0%E5%A2%83%E6%A7%8B%E7%AF%89)にあります。
 
 `status`で次のように出れば、準備は完了です。
 
@@ -228,7 +238,7 @@ xTaskCreatePinnedToCore(run, "link", 8192, nullptr, 1, nullptr, 0);
 
 ### PCでテストする
 
-物語の進行、サイコロ、折り返し、返事の検査は、画面や通信から切り離しました。Core2側の13件と、中継プログラム側の32件のテストが、どちらもPCだけで数秒で終わります。
+[前回と同じ考え方](https://zenn.dev/kanekonkon/articles/392779a25a6629#%E5%8B%95%E4%BD%9C%E3%82%92%E7%A2%BA%E3%81%8B%E3%82%81%E3%82%8B%E5%B7%A5%E5%A4%AB)で、物語の進行、サイコロ、折り返し、返事の検査を、画面や通信から切り離しました。Core2側の13件と、中継プログラム側の32件のテストが、どちらもPCだけで数秒で終わります。
 
 ## 待ち時間
 
