@@ -76,6 +76,11 @@ class Check(unittest.TestCase):
     def test_worlds_and_fixed_text_are_drawable(self):
         for w in WORLDS.values():
             self.assertLessEqual(set(w), GLYPHS)
+        root = Path(__file__).parent.parent
+        for f in [*root.glob("src/*.cpp"), root / "lib/Adventure/Quest.cpp"]:  # Core2の画面に出す決まった文
+            code = re.sub(r"//.*", "", f.read_text("utf8"))
+            for text in re.findall(r'"((?:[^"\\\n]|\\.)*)"', code):
+                self.assertLessEqual({c for c in text if ord(c) > 127}, GLYPHS, f.name)
 
 
 class Retry(unittest.TestCase):

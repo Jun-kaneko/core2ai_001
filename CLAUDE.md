@@ -1,0 +1,11 @@
+# 選んで進む冒険
+
+Core2とMacのOllamaで遊ぶ冒険ゲーム。会話、コメント、記事は日本語。作業前に `notes.md` を読み、わかったことを条件付きで書き足す。
+
+- Core2のコードは `.claude/skills/m5stack-core2/SKILL.md` に従う。実機はv1.1。必ずM5Unified経由。
+- 指示文、返事の検査、作り直しは `relay/adventure.py`。進行とサイコロは `lib/Adventure`(画面と通信に触れない)。
+- AIはこのMacのOllamaだけ。名前に cloud が付くモデルは使わない。Ollama自体をネットワークに公開しない。
+- `include/secrets.h` と `relay/config.json` の中身を、画面、ログ、記事、Gitに出さない。
+- 書き込みとシリアル接続は本体が再起動するので、先にユーザーに知らせる。`erase-flash` は必ず先に確認する。
+- 前作 `core2game_001` は参照だけで、変更しない。
+- 中継の起動は `tools/relay.sh`、停止は `tools/relay.sh stop`。画面の撮影は `tools/shots.py`。
