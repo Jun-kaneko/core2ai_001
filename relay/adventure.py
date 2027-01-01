@@ -140,7 +140,9 @@ def parse(raw, kind, previous=()):
             raise ValueError(f"{key}がない")
         out[key] = clean(data[key]).rstrip("。")
         bad = problem(out[key], 25 if key == "goal" else TITLE_MAX)
-        if bad:
+        if bad and key == "title":
+            out[key] = "きみの冒険"  # 題名だけのために、結末を丸ごと作り直さない
+        elif bad:
             raise ValueError(f"{key}: {bad}")
     if kind != "end":
         choices = data.get("choices")
@@ -254,7 +256,7 @@ class Session:
 
 
 class Adventures:
-    """遊んでいる途中の話を預かる。メモリーにだけ置くので、中継を止めると消える。"""
+    """遊んでいる途中の話を預かる。メモリーにだけ置くので、中継プログラムを止めると消える。"""
 
     MAX = 8
     IDLE_S = 3600

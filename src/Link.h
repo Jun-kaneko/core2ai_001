@@ -1,7 +1,7 @@
 #pragma once
 #include "Quest.h"
 
-// 中継とのやりとり。別のタスクで動くので、呼んでも画面は止まらない。
+// 中継プログラムとのやりとり。別のタスクで動くので、呼んでも画面は止まらない。
 namespace link_ {
 
 void begin();

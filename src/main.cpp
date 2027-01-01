@@ -1,4 +1,4 @@
-// 画面と操作。物語は中継(relay/)が作り、進行は lib/Adventure が持つ。
+// 画面と操作。物語は中継プログラム(relay/)が作り、進行は lib/Adventure が持つ。
 #include <M5Unified.h>
 
 #include <algorithm>
@@ -373,7 +373,8 @@ void drawFailed() {
   canvas.fillTriangle(160, 14, 134, 58, 186, 58, ui::kAccent);
   canvas.fillRect(158, 28, 5, 15, ui::kBg);
   canvas.fillRect(158, 47, 5, 5, ui::kBg);
-  drawCentered(t.title, 84, 24, 13, ui::kWhite);
+  const bool big = layout::width(t.title) <= 26;
+  drawCentered(t.title, 88, big ? 24 : 20, big ? 13 : 16, ui::kWhite);
   drawCentered(t.detail, 134, 16, 19, ui::kSub);
   if (quest.canRetry()) {
     ui::button(canvas, kLeft, "もう一度", 24, 0x246D49u);

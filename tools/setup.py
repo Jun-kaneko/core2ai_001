@@ -24,8 +24,11 @@ if not config.exists():
 if not header.exists():
     settings = json.loads(config.read_text("utf8"))
     name = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True).stdout.strip()
+    ip = ""
+    for port in ("en0", "en1"):
+        ip = ip or subprocess.run(["ipconfig", "getifaddr", port], capture_output=True, text=True).stdout.strip()
     text = (root / "include/secrets.example.h").read_text("utf8")
     text = re.sub(r"^// 見本。.*\n", "// 自分用の設定。Gitに入れない。\n", text)
-    for key, value in (("RELAY_HOST", f'"{name}.local"'), ("RELAY_PORT", settings["port"]), ("RELAY_KEY", f'"{settings["key"]}"')):
+    for key, value in (("RELAY_HOST", f'"{name}.local"'), ("RELAY_IP", f'"{ip}"'), ("RELAY_PORT", settings["port"]), ("RELAY_KEY", f'"{settings["key"]}"')):
         text = re.sub(rf"(#define {key} )(\"[^\"]*\"|\d+).*", lambda m: m[1] + str(value), text)
     write(header, text)

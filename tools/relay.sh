@@ -1,13 +1,35 @@
 #!/bin/sh
-# 中継を裏で動かし直す。使い方: tools/relay.sh [--local]  止めるとき: tools/relay.sh stop
+# 中継プログラムを裏で動かす。
+# 使い方: tools/relay.sh          動かす(動いていれば、動かし直す)
+#         tools/relay.sh status   動いているかを見る
+#         tools/relay.sh stop     止める
+# --local を付けて動かすと、このPCの中からだけ受け付ける
 cd "$(dirname "$0")/.."
 mkdir -p runs
-if [ -f runs/relay.pid ]; then
-  pid=$(cat runs/relay.pid)
-  case "$(ps -p "$pid" -o command= 2>/dev/null)" in *relay/server.py*) kill "$pid" ;; esac
-  rm runs/relay.pid
+port=$(python3 -c "import json; print(json.load(open('relay/config.json'))['port'])")
+
+running() {
+  [ -f runs/relay.pid ] && case "$(ps -p "$(cat runs/relay.pid)" -o command= 2>/dev/null)" in *relay/server.py*) true ;; *) false ;; esac
+}
+answers() { [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")" = 501 ]; }  # 見るだけの依頼は501で断る作り
+
+status() {
+  if answers; then echo "中継プログラム: 動作中"; else echo "中継プログラム: 停止中"; fi
+  if curl -s -m 2 -o /dev/null http://127.0.0.1:11434/api/version; then echo "Ollama: 動作中"; else echo "Ollama: 停止中"; fi
+}
+
+if [ "$1" = status ]; then
+  status
+  exit
 fi
-[ "$1" = stop ] && exit
-sleep 0.3
-nohup python3 relay/server.py "$@" >> runs/relay.log 2>&1 &
-echo $! > runs/relay.pid
+if running; then
+  kill "$(cat runs/relay.pid)"
+  sleep 0.5
+fi
+rm -f runs/relay.pid
+if [ "$1" != stop ]; then
+  nohup python3 relay/server.py "$@" >> runs/relay.log 2>&1 &
+  echo $! > runs/relay.pid
+  for _ in 1 2 3 4 5 6 7 8 9 10; do answers && break; sleep 1; done
+fi
+status

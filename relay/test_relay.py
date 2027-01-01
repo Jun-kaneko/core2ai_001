@@ -60,6 +60,10 @@ class Check(unittest.TestCase):
         self.assertIn("18文字", self.bad({**OK, "choices": ["あ" * 18, "い", "う"]}))
         self.assertIn("同じ", self.bad({**OK, "choices": ["進む", "進む。", "戻る"]}))
 
+    def test_bad_title_is_replaced(self):
+        out = parse(json.dumps({**OK, "title": "Night"}), "end")
+        self.assertEqual((out["story"], out["title"]), (OK["story"], "きみの冒険"))
+
     def test_clean(self):
         self.assertEqual(clean("やった! \n本当?"), "やった！本当？")
         self.assertEqual(clean("か\u3099"), "が")

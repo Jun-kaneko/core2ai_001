@@ -2,7 +2,7 @@
 #include <string>
 #include <vector>
 
-// 冒険の進行と、中継の返事の読み取り。画面、通信、時刻に触れない。
+// 冒険の進行と、中継プログラムの返事の読み取り。画面、通信、時刻に触れない。
 
 enum class Fault {
   None, NoSettings, Wifi, NoRelay, Timeout, BadKey, OllamaDown, OllamaSlow, NoModel, BadReply, Busy, Gone, Broken, Other
@@ -21,7 +21,7 @@ struct Page {
   std::vector<std::string> choices;
   bool ending() const { return scene > 0 && choices.empty(); }
 };
-// 中継の返事を読む。足りない項目や形の崩れがあれば Broken、中継が伝えた理由があればそれを返す
+// 中継プログラムの返事を読む。足りない項目や形の崩れがあれば Broken、中継プログラムが伝えた理由があればそれを返す
 Fault parseReply(const std::string& json, Page& page);
 
 struct World {
@@ -31,7 +31,7 @@ struct World {
 constexpr int kWorldCount = 6;
 extern const World kWorlds[kWorldCount];
 
-// 中継への依頼
+// 中継プログラムへの依頼
 struct Order {
   int id = 0;
   bool start = true;

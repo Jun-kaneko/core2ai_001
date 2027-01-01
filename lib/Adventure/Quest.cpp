@@ -11,15 +11,15 @@ FaultText describe(Fault f) {
   switch (f) {
     case Fault::NoSettings: return {"Wi-Fiの設定がありません", "secrets.hを書いて、入れ直してください"};
     case Fault::Wifi: return {"Wi-Fiにつながりません", "名前とパスワード、2.4GHzかを確かめます"};
-    case Fault::NoRelay: return {"中継が見つかりません", "PCで中継が動いているか確かめます"};
+    case Fault::NoRelay: return {"中継プログラムが見つかりません", "PCで動いているか確かめます"};
     case Fault::Timeout: return {"返事が届きません", "時間がかかりすぎました"};
-    case Fault::BadKey: return {"合言葉が違います", "中継とCore2の設定を確かめます"};
+    case Fault::BadKey: return {"合言葉が違います", "中継プログラムとCore2の設定を確かめます"};
     case Fault::OllamaDown: return {"Ollamaが動いていません", "PCでOllamaを起動してください"};
     case Fault::OllamaSlow: return {"Ollamaの返事が遅すぎます", "PCがいそがしいのかもしれません"};
     case Fault::NoModel: return {"AIのモデルがありません", "PCにモデルを入れてください"};
     case Fault::BadReply: return {"話がうまく書けませんでした", "もう一度書いてもらいます"};
-    case Fault::Busy: return {"中継がいそがしいようです", "少し待って、もう一度試します"};
-    case Fault::Gone: return {"話の続きがなくなりました", "中継が止まったようです。最初から遊びます"};
+    case Fault::Busy: return {"中継プログラムが混みあっています", "少し待って、もう一度試します"};
+    case Fault::Gone: return {"話の続きがなくなりました", "中継プログラムが動かし直されたようです"};
     case Fault::Broken: return {"返事の形が崩れていました", "もう一度たのんでみます"};
     default: return {"うまくいきませんでした", "もう一度試してください"};
   }

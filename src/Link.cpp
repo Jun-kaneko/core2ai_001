@@ -16,7 +16,7 @@ namespace {
 
 constexpr uint32_t kWifiMs = 15000;
 constexpr int kConnectMs = 4000;
-constexpr uint16_t kReplyMs = 40000;  // 中継があきらめる時間(25秒)より長くする
+constexpr uint16_t kReplyMs = 40000;  // 中継プログラムがあきらめる時間(25秒)より長くする
 constexpr int kHelloId = 0;
 
 struct Result {
@@ -45,9 +45,10 @@ bool connectWifi() {
   return false;
 }
 
-bool findRelay() {
-  if ((uint32_t)relay) return true;
-  doing = "中継を探しています";
+// 名前(.local)で中継プログラムを探す
+bool findByName() {
+  doing = "中継プログラムを探しています";
+  relay = IPAddress();
   if (relay.fromString(RELAY_HOST)) return true;
   String name = RELAY_HOST;
   if (name.endsWith(".local")) {
@@ -56,32 +57,40 @@ bool findRelay() {
   } else {
     WiFi.hostByName(RELAY_HOST, relay);
   }
+  if (!(uint32_t)relay) Serial.println("link: name lookup failed");
   return (uint32_t)relay != 0;
 }
 
-Fault post(const char* path, const std::string& body, std::string& reply) {
-  if (!configured()) return Fault::NoSettings;
-  if (!connectWifi()) return Fault::Wifi;
-  if (!findRelay()) return Fault::NoRelay;
+int request(const char* path, const std::string& body, std::string& reply) {
   doing = "";
   WiFiClient client;
   HTTPClient http;
   http.useHTTP10(true);
   http.setConnectTimeout(kConnectMs);
   http.setTimeout(kReplyMs);
-  if (!http.begin(client, relay.toString(), RELAY_PORT, path)) return Fault::NoRelay;
+  if (!http.begin(client, relay.toString(), RELAY_PORT, path)) return HTTPC_ERROR_CONNECTION_REFUSED;
   http.addHeader("Content-Type", "application/json");
   http.addHeader("X-Adventure-Key", RELAY_KEY);
   const int code = http.POST((uint8_t*)body.data(), body.size());
-  if (code <= 0) {
-    http.end();
-    if (code == HTTPC_ERROR_READ_TIMEOUT) return Fault::Timeout;
-    relay = IPAddress();  // 中継のアドレスが変わったのかもしれないので、次は探し直す
-    return Fault::NoRelay;
-  }
-  reply = http.getString().c_str();
+  if (code > 0) reply = http.getString().c_str();
   http.end();
-  return Fault::None;
+  Serial.printf("link: http=%d rssi=%d\n", code, WiFi.RSSI());  // アドレスは出さない
+  return code;
+}
+
+Fault post(const char* path, const std::string& body, std::string& reply) {
+  if (!configured()) return Fault::NoSettings;
+  if (!connectWifi()) return Fault::Wifi;
+#ifdef RELAY_IP
+  if (!(uint32_t)relay) relay.fromString(RELAY_IP);
+#endif
+  int code = (uint32_t)relay ? request(path, body, reply) : HTTPC_ERROR_CONNECTION_REFUSED;
+  // アドレスが変わったのかもしれないので、名前で探し直して1回だけ試す
+  if (code == HTTPC_ERROR_CONNECTION_REFUSED && findByName()) code = request(path, body, reply);
+  if (code > 0) return Fault::None;
+  if (code == HTTPC_ERROR_READ_TIMEOUT) return Fault::Timeout;
+  relay = IPAddress();
+  return Fault::NoRelay;
 }
 
 void run(void*) {
@@ -108,6 +117,7 @@ void run(void*) {
 void begin() {
   WiFi.persistent(false);  // Wi-Fiの情報を保存領域に残さない
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);  // 省電力で、中継プログラムを探す返事を聞きもらさないように
   orders = xQueueCreate(4, sizeof(Order*));
   results = xQueueCreate(4, sizeof(Result*));
   xTaskCreatePinnedToCore(run, "link", 8192, nullptr, 1, nullptr, 0);

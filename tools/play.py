@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Core2の代わりに最後まで遊び、話と時間を出す。中継を動かしてから使う。
+"""Core2の代わりに最後まで遊び、話と時間を出す。中継プログラムを動かしてから使う。
 使い方: python3 tools/play.py 舞台 [種] [--dice 6,1,6]   舞台は sea sky yokai desert space museum"""
 import argparse
 import http.client

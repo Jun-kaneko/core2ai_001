@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Core2とOllamaの間に立つ中継。家のネットワークの中だけで使い、インターネットには公開しない。
+"""Core2とOllamaの間に立つ中継プログラム。家のネットワークの中だけで使い、インターネットには公開しない。
 使い方: python3 relay/server.py   (先に tools/setup.py で relay/config.json を作る)"""
 import hmac
 import http.client
@@ -109,7 +109,7 @@ def make_handler(key, adventures, warm):
             except TimeoutError:
                 self.close_connection = True
                 return
-            except Exception as e:  # 中継が落ちないようにし、種類だけを残す
+            except Exception as e:  # 中継プログラムが落ちないようにし、種類だけを残す
                 log(bug=type(e).__name__)
                 status, body = 500, {"error": "relay_bug"}
             log(path=self.path if status != 403 else "-", status=status, error=body.get("error"),

@@ -4,6 +4,7 @@
 
 #define WIFI_SSID "ここにWi-Fiの名前"      // 2.4GHzのもの
 #define WIFI_PASS "ここにWi-Fiのパスワード"
-#define RELAY_HOST "ここに中継のPCの名前.local"  // またはIPアドレス
+#define RELAY_HOST "ここに中継プログラムのPCの名前.local"  // またはIPアドレス
+#define RELAY_IP ""  // 先に試すIPアドレス。空なら名前で探す
 #define RELAY_PORT 8765
 #define RELAY_KEY "relay/config.json の key と同じ合言葉"
