@@ -68,7 +68,7 @@ bool receive(Order& order, Fault& fault, Reply& reply) {
     const int i = kind == Order::Kind::Start ? 0 : order.scene;
     Page p;
     if (i) p.rolls = current.rolls;
-    if (order.roll) p.rolls.push_back(order.roll >= current.need ? order.roll : -order.roll);
+    if (order.roll) p.rolls.push_back(order.roll >= current.need - order.coins ? order.roll : -order.roll);
     p.sid = "demo";
     p.world = i ? current.world : order.world;
     p.scene = i + 1;

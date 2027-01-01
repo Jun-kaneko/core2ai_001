@@ -80,6 +80,12 @@ void die(M5Canvas& c, int cx, int cy, int size, int face, uint32_t color, float 
   if (face == 6) pip(-d, 0), pip(d, 0);
 }
 
+void coin(M5Canvas& c, int x, int y, int r) {
+  c.fillCircle(x, y, r, 0xB69200u);
+  c.fillCircle(x, y, r - 1, 0xFFDB00u);
+  c.fillRect(x - 1, y - r / 2, 3, r + 1, 0xB69200u);
+}
+
 void book(M5Canvas& c, int x, int y, uint32_t now, uint32_t color) {
   const int w = 52, h = 58;
   c.fillRoundRect(x - w - 4, y - h / 2 - 1, w * 2 + 8, h + 8, 5, 0x6D4924u);

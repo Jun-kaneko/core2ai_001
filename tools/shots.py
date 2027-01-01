@@ -1,6 +1,6 @@
 """実機を操作しながら画面をPNGに保存する。書き込みはしないが、開くとCore2が再起動する。
 使い方: /opt/homebrew/Cellar/esptool/5.7.0/libexec/bin/python tools/shots.py ポート 出力.png 手順...
-手順: t160,67 = そこに触れる / r = 本体を振る / h = 中央下の丸印 / i = 状態 / b0,71 = 舞台0の最高得点を71にする(-1で消す) / f9 = 次の返事を失敗にする(仮の物語だけ)
+手順: d = カードゲームを自動で1手進める / D30 = それを30回 / c20 = コインを20枚にする(-1で最初に戻す) / t160,67 = そこに触れる / r = 本体を振る / h = 中央下の丸印 / i = 状態 / b0,71 = 舞台0の最高得点を71にする(-1で消す) / f9 = 次の返事を失敗にする(仮の物語だけ)
       w1.5 = 1.5秒待つ / W = 返事が届くまで待つ / s = 画面を撮る"""
 import struct
 import sys
@@ -52,6 +52,11 @@ time.sleep(0.5)
 for step in steps:
     if step == "s":
         images.append(grab())
+    elif step[0] == "D":
+        for _ in range(int(step[1:])):
+            s.write(b"d\n")
+            time.sleep(0.25)
+            s.reset_input_buffer()
     elif step == "W":
         seen = collect("[", 45)
         if not any("reply" in l for l in seen):
@@ -61,6 +66,8 @@ for step in steps:
     else:
         s.write(step.encode() + b"\n")
         collect("INFO:" if step == "i" else None, 2 if step == "i" else 0.2)
+s.write(b"R\n")  # 操作のあとは再起動して、ふつうに遊べる状態に戻す
+time.sleep(0.3)
 if not images:
     sys.exit()
 W, H, cols = 320, 240, min(3, len(images))

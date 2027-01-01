@@ -207,12 +207,41 @@ class Save(unittest.TestCase):
         with self.assertRaises(AdventureError):
             broken.next(v["sid"], 2, 1, 1)
         a = self.open()
-        self.assertEqual(a.saved()["pending"], {"choice": 1, "roll": 1})
+        self.assertEqual(a.saved()["pending"], {"choice": 1, "roll": 1, "coins": 0})
         for choice, roll in ((1, 6), (0, 1)):
             with self.assertRaises(AdventureError):
                 a.next(v["sid"], 2, choice, roll)
         self.assertEqual(a.next(v["sid"], 2, 1, 1)["rolls"], [-1])
         self.assertIsNone(self.open().saved()["pending"])
+
+    def test_coins(self):
+        a = self.open()
+        v = a.next(a.start("sea")["sid"], 1, 0)  # 2場面目は3以上で成功
+        for coins in (-1, 2, 3, True, "1"):  # 1の目が成功になる枚数は受け取らない
+            with self.assertRaises(AdventureError):
+                a.next(v["sid"], 2, 0, 2, coins)
+        broken = self.open(lambda *_: "x")
+        with self.assertRaises(AdventureError):
+            broken.next(v["sid"], 2, 0, 2, 1)
+        a = self.open()
+        self.assertEqual(a.saved()["pending"]["coins"], 1)
+        with self.assertRaises(AdventureError):
+            a.next(v["sid"], 2, 0, 2, 0)  # 振ったあとで枚数は変えられない
+        self.assertEqual(a.next(v["sid"], 2, 0, 2, 1)["rolls"], [2])
+        with self.assertRaises(AdventureError):
+            a.next(v["sid"], 3, 0, 0, 1)  # サイコロのない場面
+        a.next(v["sid"], 3, 0)
+        self.assertEqual(a.next(v["sid"], 4, 0, 1, 2)["rolls"], [2, -1])
+        self.assertIn("成功", next_prompt(5, "宝", "走る", 2, 1, (), 2))
+        self.assertIn("失敗", next_prompt(5, "宝", "走る", 2, 1, (), 1))
+
+    def test_save_from_before_coins(self):
+        a = self.open()
+        v = a.next(a.start("sea")["sid"], 1, 0)
+        data = json.loads(self.file.read_text("utf8"))
+        data["last_move"], data["pending"] = [1, 0, 0], [2, 1, 5]
+        self.file.write_text(json.dumps(data), "utf8")
+        self.assertEqual(self.open().next(v["sid"], 2, 1, 5)["rolls"], [5])
 
     def test_new_story_replaces_only_when_told(self):
         a = self.open()

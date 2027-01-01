@@ -146,7 +146,8 @@ def make_handler(key, adventures, warm):
                 world = body.get("world") if isinstance(body.get("world"), str) else ""
                 return adventures.start(world, body.get("replace") is True)
             if self.path == "/next":
-                return adventures.next(body.get("sid"), body.get("scene"), body.get("choice"), body.get("roll", 0))
+                return adventures.next(body.get("sid"), body.get("scene"), body.get("choice"), body.get("roll", 0),
+                                       body.get("coins", 0))
             raise AdventureError("bad_request", 404)
 
     return Handler

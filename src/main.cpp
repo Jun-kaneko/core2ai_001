@@ -4,10 +4,12 @@
 #include <algorithm>
 
 #include "Art.h"
+#include "CardRoom.h"
 #include "Dice.h"
 #include "Feedback.h"
 #include "Layout.h"
 #include "Link.h"
+#include "Purse.h"
 #include "Quest.h"
 #include "Record.h"
 #include "Ui.h"
@@ -32,7 +34,8 @@ At shown = At::Title;       // 直前の画面。変わったら、音や文字�
 uint32_t shownAt = 0;       // 今の画面になった時刻
 uint32_t doneAt = 0;        // サイコロの目が決まった時刻。0ならまだ
 bool asking = false;        // 「続ける、中断する、やめる」を出している
-bool simulated = false;     // シリアルからの操作が混ざった回は、最高得点に残さない
+bool simulated = false;     // 起動してからシリアルの操作が混ざったら、最高得点とコインを保存しない
+bool inCards = false;       // カードゲームの部屋にいる
 bool newRecord = false, judged = false;
 int bests[kWorldCount];
 int sound = 1;
@@ -50,11 +53,13 @@ constexpr Rect kSoundButton = {232, 4, 82, 30};
 constexpr Rect kLeft = {12, 186, 144, 46};
 constexpr Rect kRight = {164, 186, 144, 46};
 constexpr Rect kWide = {60, 186, 200, 46};
-constexpr Rect kDieArea = {90, 84, 140, 130};
+constexpr Rect kDieArea = {90, 64, 140, 100};
+constexpr Rect kCoinButtons[] = {{6, 203, 100, 33}, {110, 203, 100, 33}, {214, 203, 100, 33}};
 constexpr Rect kAskLeft = {24, 140, 132, 46};
 constexpr Rect kAskRight = {164, 140, 132, 46};
 constexpr Rect kAskRows[] = {{40, 52, 240, 46}, {40, 106, 240, 46}, {40, 160, 240, 46}};
-constexpr Rect kResume = {6, 205, 308, 32};
+constexpr Rect kResume = {6, 205, 184, 32};
+constexpr Rect kCards = {194, 205, 120, 32};
 
 Rect worldRect(int i) { return {6 + i % 3 * 104, 37 + i / 3 * 84, 100, 81}; }
 Rect choiceRect(int i) { return {6, 139 + i * 34, 308, 31}; }
@@ -68,7 +73,7 @@ struct Input {
 
 bool dumpRequested = false, fakeShake = false;
 
-// 開発用。「t160,120」で触れる、「r」で振る、「h」で丸印、「s」で画面の画素、「i」で状態、「b0,71」で舞台0の最高得点を71にする(-1で消す)、「f9」で次の返事を失敗にする(仮の物語だけ)
+// 開発用。「t160,120」で触れる、「r」で振る、「h」で丸印、「s」で画面の画素、「i」で状態、「R」で再起動、「d」でカードゲームを自動で1手進める、「c20」でコインを20枚にする(-1で最初に戻す)、「b0,71」で舞台0の最高得点を71にする(-1で消す)、「f9」で次の返事を失敗にする(仮の物語だけ)
 void handleSerial(Input& in) {
   static char buf[16];
   static size_t n = 0;
@@ -90,6 +95,9 @@ void handleSerial(Input& in) {
 #ifdef DEMO
     if (sscanf(buf, "f%d", &x) == 1) link_::failOnce((Fault)x);
 #endif
+    if (buf[0] == 'R') ESP.restart();
+    if (buf[0] == 'd') cardroom::demo();
+    if (buf[0] == 'c') purse::set(atoi(buf + 1));
     if (buf[0] == 'i') {
       Serial.printf("INFO:at=%d scene=%d need=%d fault=%d wait=%lu heap=%u min=%u block=%u slowest=%lu g=%.2f\n",
                     (int)quest.at(), quest.page().scene, quest.page().need, (int)quest.fault(), (unsigned long)lastWait,
@@ -168,6 +176,7 @@ void onEnter(At at) {
       break;
     case At::Title:
       quest.checkSave();
+      purse::reload();
       for (int i = 0; i < kWorldCount; ++i) bests[i] = record::best(kWorlds[i].id);
       break;
     case At::Score: break;
@@ -180,18 +189,27 @@ void updateRolling(const Input& in) {
     if (now - doneAt >= kShowRollMs) quest.settle(dice.face());
     return;
   }
+  const bool before = dice.phase() == Dice::Phase::Ready;
+  if (before)
+    for (int i = 0; i <= quest.maxCoins(); ++i)
+      if (in.tapped(kCoinButtons[i]) && purse::coins() >= i) {
+        quest.setCoins(i);
+        feedback::play(Effect::Tap);
+      }
   if (fakeShake || in.tapped(kDieArea)) dice.poke(now);
-  if (!dice.update(in.g, now)) return;
+  const bool changed = dice.update(in.g, now);
+  // 転がり始めたら、コインは戻らない
+  if (before && dice.phase() != Dice::Phase::Ready && quest.coins()) purse::add(-quest.coins(), !simulated);
+  if (!changed) return;
   if (dice.phase() == Dice::Phase::Done) {
     doneAt = now;
-    feedback::play(dice.face() >= quest.page().need ? Effect::Good : Effect::Bad);
+    feedback::play(dice.face() >= quest.need() ? Effect::Good : Effect::Bad);
   } else {
     feedback::play(Effect::Rattle);
   }
 }
 
 void start(int world, bool replace) {
-  simulated = false;
   feedback::play(Effect::Start);
   quest.begin(world, replace);
 }
@@ -234,6 +252,11 @@ void update(const Input& in) {
       if (ready && quest.save() == Quest::Save::Found && in.tapped(kResume)) {
         feedback::play(Effect::Start);
         quest.resume();
+      }
+      if (ready && in.tapped(kCards)) {
+        feedback::play(Effect::Tap);
+        inCards = true;
+        cardroom::enter();
       }
       break;
     case At::Reading:
@@ -294,9 +317,10 @@ void drawTitle() {
   }
   canvas.fillScreen(ui::kBg);
   ui::text(canvas, "どこへ行く?", 10, 20, 24, ui::kWhite, middle_left);
-  char buf[24];
-  snprintf(buf, sizeof(buf), "電池%d%%", battery);
-  ui::text(canvas, buf, 224, 20, 16, ui::kSub, middle_right);
+  char buf[48];
+  art::coin(canvas, 168, 19, 9);
+  snprintf(buf, sizeof(buf), "%d枚", purse::coins());
+  ui::text(canvas, buf, 182, 20, 16, ui::kAccent, middle_left);
   ui::button(canvas, kSoundButton, kSoundNames[sound], 16);
   for (int i = 0; i < kWorldCount; ++i) {
     const Rect r = worldRect(i);
@@ -307,17 +331,21 @@ void drawTitle() {
     if (bests[i] >= 0) snprintf(buf, sizeof(buf), "最高%d点", bests[i]);
     ui::text(canvas, bests[i] >= 0 ? buf : "-", r.x + r.w / 2, r.y + 70, 16, bests[i] >= 0 ? ui::kAccent : ui::kSub);
   }
+  ui::button(canvas, kCards, "カードで増やす", 16, 0x6D4900u);
   switch (quest.save()) {
     case Quest::Save::Found: {
       const Page& p = quest.savedPage();
       char label[64];
-      snprintf(label, sizeof(label), "続きから: %s %d/%d", kWorlds[p.world].name, p.scene, p.total);
-      ui::button(canvas, kResume, label, 20, 0x246D49u);
+      snprintf(label, sizeof(label), "続き: %s %d/%d", kWorlds[p.world].name, p.scene, p.total);
+      ui::button(canvas, kResume, label, 16, 0x246D49u);
       break;
     }
-    case Quest::Save::Checking: ui::text(canvas, "続きの話があるか調べています", 160, 221, 16, ui::kSub); break;
-    case Quest::Save::Unknown: ui::text(canvas, "中継プログラムにつながっていません", 160, 221, 16, ui::kSub); break;
-    case Quest::Save::None: ui::text(canvas, "途中で中断できます(下の丸印)", 160, 221, 16, ui::kSub); break;
+    case Quest::Save::Checking: ui::text(canvas, "続きを調べています", 98, 221, 16, ui::kSub); break;
+    case Quest::Save::Unknown: ui::text(canvas, "中継プログラムに未接続", 98, 221, 16, ui::kSub); break;
+    case Quest::Save::None:
+      snprintf(buf, sizeof(buf), "下の丸印で中断 電池%d%%", battery);
+      ui::text(canvas, buf, 98, 221, 16, ui::kSub);
+      break;
   }
 }
 
@@ -363,14 +391,14 @@ void drawReading() {
 }
 
 void drawRolling() {
-  const int need = quest.page().need;
+  const int need = quest.need();
   const uint32_t now = millis();
-  char buf[40];
+  char buf[64];
   canvas.fillScreen(art::sky(quest.world()));
   const std::string chosen = quest.chosen();
   ui::text(canvas, chosen, 160, 20, layout::width(chosen) <= 30 ? 20 : 16, ui::kWhite);
   snprintf(buf, sizeof(buf), "%d以上の目で成功", need);
-  ui::text(canvas, buf, 160, 50, 20, ui::kAccent);
+  ui::text(canvas, buf, 160, 47, 20, ui::kAccent);
   if (doneAt) {
     const bool ok = dice.face() >= need;
     const float pop = now - doneAt < 200 ? 1.25f - (now - doneAt) / 800.0f : 1.0f;
@@ -381,9 +409,18 @@ void drawRolling() {
     art::die(canvas, 160 + (int)(30 * sinf(a * 0.7f)), 134 - (int)(18 * fabsf(sinf(a))), 72, dice.face(), ui::kWhite, a);
   } else {
     const int sway = (int)(6 * sinf(now * 0.012f));
-    art::die(canvas, 160 + sway, 128, 72, 6, ui::kWhite, sway * 0.03f + 0.001f);
-    ui::text(canvas, "本体を振って!", 160, 192, 24, ui::kWhite);
-    ui::text(canvas, "サイコロに触れてもOK", 160, 222, 16, ui::kSub);
+    art::die(canvas, 160 + sway, 103, 62, 6, ui::kWhite, sway * 0.03f + 0.001f);
+    ui::text(canvas, "本体を振るか、サイコロに触れて!", 160, 158, 20, ui::kWhite);
+    art::coin(canvas, 14, 188, 8);
+    snprintf(buf, sizeof(buf), "%d枚ある。使うと成功しやすい", purse::coins());
+    ui::text(canvas, buf, 28, 188, 16, ui::kAccent, middle_left);
+    for (int i = 0; i <= quest.maxCoins(); ++i) {
+      const bool on = quest.coins() == i, can = purse::coins() >= i;
+      if (i) snprintf(buf, sizeof(buf), "%d枚: %d以上", i, quest.page().need - i);
+      else snprintf(buf, sizeof(buf), "使わない");
+      ui::button(canvas, kCoinButtons[i], buf, 16, on ? 0x6D4900u : ui::kPanel, can ? ui::kWhite : 0x6D6D55u);
+      if (on) canvas.drawRoundRect(kCoinButtons[i].x, kCoinButtons[i].y, kCoinButtons[i].w, kCoinButtons[i].h, 8, ui::kAccent);
+    }
   }
 }
 
@@ -403,7 +440,7 @@ void drawWaiting() {
   } else {
     ui::text(canvas, chosen, 160, 20, layout::width(chosen) <= 30 ? 20 : 16, ui::kWhite);
     if (roll) {
-      const bool ok = roll >= quest.page().need;
+      const bool ok = roll >= quest.need();
       art::die(canvas, 120, 48, 24, roll, ui::kWhite);
       ui::text(canvas, ok ? "成功" : "失敗", 144, 48, 20, ok ? ui::kGood : ui::kBad, middle_left);
     }
@@ -531,6 +568,7 @@ void setup() {
   canvas.setColorDepth(8);
   const bool ok = canvas.createSprite(320, 240) != nullptr;
   record::begin();
+  purse::begin();
   link_::begin();
   onEnter(At::Title);
   Serial.printf("[%lu] ready heap=%u canvas=%d imu=%d\n", millis(), ESP.getFreeHeap(), ok, (int)M5.Imu.getType());
@@ -545,7 +583,14 @@ void loop() {
   M5.update();
   Input in = readInput();
   handleSerial(in);
-  update(in);
+  if (inCards) {
+    if (!cardroom::update(in.x, in.y, in.home, !simulated)) {
+      inCards = false;
+      onEnter(At::Title);
+    }
+  } else {
+    update(in);
+  }
   fakeShake = false;
 
   Order order;
@@ -569,7 +614,8 @@ void loop() {
     onEnter(shown);
   }
   feedback::update();
-  draw();
+  if (inCards) cardroom::draw(canvas);
+  else draw();
   canvas.pushSprite(0, 0);
   if (dumpRequested) {
     dumpRequested = false;

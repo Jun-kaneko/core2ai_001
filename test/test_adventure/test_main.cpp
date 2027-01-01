@@ -243,6 +243,41 @@ void test_resume_keeps_roll() {
   TEST_ASSERT_EQUAL(2, b.choice);
 }
 
+void test_coins() {
+  Quest q;
+  Reply r = pageAt(4, 4);
+  found(q, r);
+  q.resume();
+  q.setCoins(1);  // サイコロの場面でなければ使えない
+  TEST_ASSERT_EQUAL(0, q.coins());
+  q.choose(0);
+  TEST_ASSERT_EQUAL(2, q.maxCoins());
+  q.setCoins(3);
+  TEST_ASSERT_EQUAL(0, q.coins());
+  q.setCoins(2);
+  TEST_ASSERT_EQUAL(2, q.need());
+  q.settle(2);
+  Order a = take(q, Kind::Next);
+  TEST_ASSERT_EQUAL(2, a.coins);
+  TEST_ASSERT_EQUAL(2, q.rolls()[0]);
+  q.receive(a, Fault::NoRelay, Reply());
+  q.suspend();
+  found(q, r);
+  q.resume();  // 目も枚数も、そのまま送り直す
+  check(a.body().c_str(), take(q, Kind::Next).body());
+
+  Quest fresh;
+  r = pageAt(2, 3);
+  r.page.pendingChoice = 0;
+  r.page.pendingRoll = 1;
+  r.page.pendingCoins = 1;
+  found(fresh, r);
+  fresh.resume();
+  a = take(fresh, Kind::Next);
+  TEST_ASSERT_EQUAL(1, a.coins);
+  TEST_ASSERT_EQUAL(-1, fresh.rolls()[0]);  // 1の目は失敗
+}
+
 void test_replace_is_asked() {
   Quest q;
   found(q, pageAt(3));
@@ -327,6 +362,7 @@ int main() {
   RUN_TEST(test_parse_saved_and_score);
   RUN_TEST(test_suspend_and_resume);
   RUN_TEST(test_resume_keeps_roll);
+  RUN_TEST(test_coins);
   RUN_TEST(test_replace_is_asked);
   RUN_TEST(test_discard);
   RUN_TEST(test_dice);

@@ -65,7 +65,8 @@ static Fault parsePage(JsonVariantConst doc, Page& page) {
   if (!pending.isNull()) {
     p.pendingChoice = pending["choice"] | -1;
     p.pendingRoll = pending["roll"] | 0;
-    if (p.pendingChoice < 0 || p.pendingChoice > 2 || p.pendingRoll < 1 || p.pendingRoll > 6 || !p.need) return Fault::Broken;
+    p.pendingCoins = pending["coins"] | 0;
+    if (p.pendingChoice < 0 || p.pendingChoice > 2 || p.pendingRoll < 1 || p.pendingRoll > 6 || !p.need || p.pendingCoins < 0 || p.need - p.pendingCoins < 2) return Fault::Broken;
   }
   page = p;
   return Fault::None;
@@ -110,6 +111,7 @@ std::string Order::body() const {
     doc["scene"] = scene;
     doc["choice"] = choice;
     doc["roll"] = roll;
+    doc["coins"] = coins;
   }
   std::string out;
   serializeJson(doc, out);
@@ -169,7 +171,17 @@ void Quest::resume() {
   const int roll = _page.pendingRoll ? _page.pendingRoll : unsent ? last.roll : 0;
   if (!roll) return;
   choose(_page.pendingRoll ? _page.pendingChoice : last.choice);
+  setCoins(_page.pendingRoll ? _page.pendingCoins : last.coins);
   settle(roll);
+}
+
+int Quest::maxCoins() const {
+  const int n = _page.need - 2;
+  return n < 0 ? 0 : n > 2 ? 2 : n;
+}
+
+void Quest::setCoins(int n) {
+  if (_at == At::Rolling && n >= 0 && n <= maxCoins()) _order.coins = n;
 }
 
 void Quest::choose(int i) {
@@ -179,6 +191,7 @@ void Quest::choose(int i) {
   _order.scene = _page.scene;
   _order.choice = i;
   _order.roll = 0;
+  _order.coins = 0;
   if (_page.need) _at = At::Rolling;
   else send();
 }
@@ -186,7 +199,7 @@ void Quest::choose(int i) {
 void Quest::settle(int roll) {
   if (_at != At::Rolling || roll < 1 || roll > 6) return;
   _order.roll = roll;
-  _rolls.push_back(roll >= _page.need ? roll : -roll);
+  _rolls.push_back(roll >= need() ? roll : -roll);
   send();
 }
 

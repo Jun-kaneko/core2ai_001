@@ -27,7 +27,7 @@ struct Page {
   std::string sid, goal, story, title;
   std::vector<std::string> choices;
   std::vector<int> rolls;            // 振った目。負の数は失敗
-  int pendingChoice = -1, pendingRoll = 0;  // 振ったあと、次の場面ができる前に中断した操作
+  int pendingChoice = -1, pendingRoll = 0, pendingCoins = 0;  // 振ったあと、次の場面ができる前に中断した操作
   bool ending() const { return scene > 0 && choices.empty(); }
 };
 struct Score {
@@ -43,7 +43,7 @@ struct Order {
   int world = 0;
   bool replace = false;  // 中断した話を消して始める
   std::string sid;
-  int scene = 0, choice = 0, roll = 0;
+  int scene = 0, choice = 0, roll = 0, coins = 0;
   const char* path() const;
   std::string body() const;
 };
@@ -79,6 +79,11 @@ class Quest {
   void begin(int world, bool replace = false);
   void resume();
   void choose(int i);   // サイコロが要る場面なら Rolling へ、要らなければ依頼を出す
+  // サイコロに使うコイン。1枚ごとに、必要な目が1つ下がる。1の目はいつも失敗
+  int maxCoins() const;
+  void setCoins(int n);
+  int coins() const { return _order.coins; }
+  int need() const { return _page.need - _order.coins; }
   void settle(int roll);
   void retry();         // 同じ依頼をもう一度出す。出た目は変わらない
   void suspend();       // 話を残して最初の画面へ

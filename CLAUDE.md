@@ -4,6 +4,8 @@ Core2とMacのOllamaで遊ぶ冒険ゲーム。会話、コメント、記事は
 
 - Core2のコードは `.claude/skills/m5stack-core2/SKILL.md` に従う。実機はv1.1。必ずM5Unified経由。
 - 指示文、返事の検査、作り直しは `relay/adventure.py`。進行とサイコロは `lib/Adventure`(画面と通信に触れない)。
+- カードゲームのルールと相手は `lib/Cards`(画面に触れない)、画面は `src/Card*.cpp`。足すときは `src/CardGame.h` の形にそろえ、`src/CardRoom.cpp` の `games` に加える。
+- 冒険の記事(Gitの目印 `article-1` の時点の内容)には、コインとカードゲームを入れない。カードゲームは次の記事。
 - AIはこのMacのOllamaだけ。名前に cloud が付くモデルは使わない。Ollama自体をネットワークに公開しない。
 - `include/secrets.h` と `relay/config.json` の中身を、画面、ログ、記事、Gitに出さない。
 - 書き込みとシリアル接続は本体が再起動するので、先にユーザーに知らせる。`erase-flash` は必ず先に確認する。

@@ -12,6 +12,8 @@ TOTAL = 8
 # この番号の場面で選ぶと、サイコロを振る。値は成功に必要な目
 DICE = {2: 3, 4: 4, 6: 4}
 # 文字数。指示文ではこれより短く頼む。守られないことが多いので、画面に入る限り受け取る
+COINS_MAX = 2       # サイコロ1回に使えるコイン。1枚ごとに、成功に必要な目が1つ下がる
+NEED_MIN = 2        # 1の目は、コインを使っても失敗
 STORY_FIT = 80    # 20ドットの字で5行。超えたら文の切れ目で短くする
 STORY_MAX = 110   # 切れなければ16ドットの字で出す。これを超えたら作り直す
 STORY_MIN = 30    # 短くした結果がこれより短ければ、切らずに残す
@@ -171,12 +173,17 @@ def first_prompt(world, words):
     )
 
 
-def next_prompt(scene, goal, choice, roll, wins, used=()):
+def need_of(scene, coins=0):
+    """コインを使ったあとの、成功に必要な目。"""
+    return max(NEED_MIN, DICE[scene] - coins)
+
+
+def next_prompt(scene, goal, choice, roll, wins, used=(), coins=0):
     """選んだ結果から、scene番目の場面を頼む文を作る。rollはサイコロを振らなければ0。usedは前に出した選択肢。"""
     lines = [f"きみは「{choice}」を選んだ。"]
     last = ""
     if roll:
-        need = DICE[scene - 1]
+        need = need_of(scene - 1, coins)
         if roll >= need:
             lines[0] += f"サイコロの目は{roll}で、成功。"
             last = f"いちばん大事: storyの1文目は、「{choice}」が成功して、よい結果になった様子にする。"
@@ -291,6 +298,9 @@ class Session:
         s = cls(data["sid"], data["world"])
         for k in cls.FIELDS:
             setattr(s, k, data[k])
+        for k in ("last_move", "pending"):  # コインが無かったころの保存
+            if getattr(s, k) and len(getattr(s, k)) == 3:
+                getattr(s, k).append(0)
         if s.world not in WORLDS or not 1 <= s.scene <= TOTAL or s.view["sid"] != s.sid:
             raise ValueError("保存の中身がおかしい")
         return s
@@ -298,18 +308,18 @@ class Session:
     def stories(self):
         return [json.loads(m["content"])["story"] for m in self.messages if m["role"] == "assistant"]
 
-    def advance(self, ask, log, choice=None, roll=0):
+    def advance(self, ask, log, choice=None, roll=0, coins=0):
         """次の場面を作る。失敗したら何も変えないので、同じ操作をもう一度試せる。"""
         scene = self.scene + 1
         kind = "first" if scene == 1 else "end" if scene == TOTAL else "scene"
-        ok = bool(roll) and roll >= DICE[self.scene]
+        ok = bool(roll) and roll >= need_of(self.scene, coins)
         wins = self.wins + ok
         if kind == "first":
             action = None
             prompt = first_prompt(self.world, random.sample(WORDS, 2))
         else:
             action = self.view["choices"][choice]
-            prompt = next_prompt(scene, self.goal, action, roll, wins, self.used_choices)
+            prompt = next_prompt(scene, self.goal, action, roll, wins, self.used_choices, coins)
         user = {"role": "user", "content": prompt}
         messages = [{"role": "system", "content": SYSTEM}, *self.messages, user]
         out = write_scene(ask, messages, kind, self.stories(), log)
@@ -383,7 +393,7 @@ class Adventures:
             s = self._unfinished()
             if not s:
                 return None
-            pending = s.pending and {"choice": s.pending[1], "roll": s.pending[2]}
+            pending = s.pending and {"choice": s.pending[1], "roll": s.pending[2], "coins": s.pending[3]}
             return {**s.view, "pending": pending}
 
     def drop(self, sid):
@@ -422,13 +432,15 @@ class Adventures:
         s.used = time.monotonic()
         return s
 
-    def next(self, sid, scene, choice, roll=0):
-        if type(sid) is not str or any(type(v) is not int for v in (scene, choice, roll)):
+    def next(self, sid, scene, choice, roll=0, coins=0):
+        if type(sid) is not str or any(type(v) is not int for v in (scene, choice, roll, coins)):
             raise AdventureError("bad_request")
         if not 0 <= choice <= 2 or not 1 <= scene < TOTAL or not (1 <= roll <= 6 if scene in DICE else roll == 0):
             raise AdventureError("bad_request")
+        if not 0 <= coins <= COINS_MAX or (coins and (scene not in DICE or DICE[scene] - coins < NEED_MIN)):
+            raise AdventureError("bad_request")
         s = self._get(sid)
-        move = [scene, choice, roll]
+        move = [scene, choice, roll, coins]
         with s.lock:  # 同じ依頼が重なったら、先の1つが終わるまで待つ
             if s.last_move == move:
                 return s.view
@@ -437,7 +449,7 @@ class Adventures:
             if roll and not s.pending:
                 s.pending = move
                 self._keep(s)
-            view = s.advance(self.ask, self.log, choice, roll)
+            view = s.advance(self.ask, self.log, choice, roll, coins)
             s.last_move, s.pending = move, None
             self._keep(s)
             return view
