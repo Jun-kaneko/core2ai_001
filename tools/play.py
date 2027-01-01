@@ -12,6 +12,7 @@ p = argparse.ArgumentParser()
 p.add_argument("world")
 p.add_argument("seed", nargs="?", type=int, default=None)
 p.add_argument("--dice", default="")
+p.add_argument("--replace", action="store_true", help="中断した話があっても、消して始める")
 a = p.parse_args()
 config = json.loads((Path(__file__).parent.parent / "relay/config.json").read_text("utf8"))
 rng = random.Random(a.seed)
@@ -26,14 +27,15 @@ def post(path, body):
     return r, time.monotonic() - t
 
 
-v, s = post("/start", {"world": a.world})
+v, s = post("/start", {"world": a.world, "replace": a.replace})
 times = [s]
 while "error" not in v:
     if v["scene"] == 1:
         print("目的:", v["goal"])
     print(f"{v['scene']} [{times[-1]:.1f}秒 {len(v['story'])}字] {v['story']}")
     if not v["choices"]:
-        print("題名:", v["title"], "/ 成功", v["wins"])
+        print("題名:", v["title"], "/ 目", v["rolls"])
+        print("点数:", *post("/score", {"sid": v["sid"]}))
         break
     choice = rng.randrange(3)
     roll = (dice.pop(0) if dice else rng.randint(1, 6)) if v["need"] else 0

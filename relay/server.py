@@ -55,14 +55,14 @@ class Ollama:
         except ValueError:
             raise AdventureError("ollama_down", 502) from None
 
-    def ask(self, messages, schema, timeout):
+    def ask(self, messages, schema, timeout, temperature=0.8):
         deadline = time.monotonic() + timeout
         if not self.lock.acquire(timeout=max(timeout, 0.1)):
             raise AdventureError("busy", 503)
         try:
             body = {
                 "model": self.model, "messages": messages, "format": schema, "stream": False, "keep_alive": "15m",
-                "options": {"temperature": 0.8, "num_ctx": 4096, "num_predict": 300, "seed": random.getrandbits(31)},
+                "options": {"temperature": temperature, "num_ctx": 4096, "num_predict": 300, "seed": random.getrandbits(31)},
             }
             if self.model.startswith("qwen3"):
                 body["think"] = False
@@ -134,11 +134,17 @@ def make_handler(key, adventures, warm):
                 raise AdventureError("bad_request", 400) from None
             if not isinstance(body, dict):
                 raise AdventureError("bad_request", 400)
-            if self.path == "/hello":
+            if self.path == "/saved":  # 最初の画面で呼ばれるので、ついでにモデルを読み込ませる
                 threading.Thread(target=warm, daemon=True).start()
+                return {"saved": adventures.saved()}
+            if self.path == "/drop":
+                adventures.drop(body.get("sid"))
                 return {"ok": True}
+            if self.path == "/score":
+                return adventures.score(body.get("sid"))
             if self.path == "/start":
-                return adventures.start(body.get("world") if isinstance(body.get("world"), str) else "")
+                world = body.get("world") if isinstance(body.get("world"), str) else ""
+                return adventures.start(world, body.get("replace") is True)
             if self.path == "/next":
                 return adventures.next(body.get("sid"), body.get("scene"), body.get("choice"), body.get("roll", 0))
             raise AdventureError("bad_request", 404)
@@ -159,7 +165,8 @@ def main():
     if "--model" in sys.argv:  # 比べるとき用
         config["model"] = sys.argv[sys.argv.index("--model") + 1]
     ollama = Ollama(config["model"])
-    adventures = Adventures(ollama.ask, log)
+    adventures = Adventures(ollama.ask, log, Path(__file__).with_name("save.json"),
+                            judge=lambda *a: ollama.ask(*a, temperature=0))  # 採点は、同じ話なら同じ点になるように
     # --local を付けると、このPCの中からだけ受け付ける
     host = "127.0.0.1" if "--local" in sys.argv else "0.0.0.0"
     server = Server((host, config["port"]), make_handler(config["key"], adventures, ollama.warm))

@@ -8,4 +8,4 @@ Core2とMacのOllamaで遊ぶ冒険ゲーム。会話、コメント、記事は
 - `include/secrets.h` と `relay/config.json` の中身を、画面、ログ、記事、Gitに出さない。
 - 書き込みとシリアル接続は本体が再起動するので、先にユーザーに知らせる。`erase-flash` は必ず先に確認する。
 - 前作 `core2game_001` は参照だけで、変更しない。
-- 中継プログラムの起動は `tools/relay.sh`、停止は `tools/relay.sh stop`。画面の撮影は `tools/shots.py`。
+- 中継プログラムの起動は `tools/relay.sh`、停止は `tools/relay.sh stop`、確認は `tools/relay.sh status`。中断した話は `relay/save.json`(Git対象外)。画面の撮影は `tools/shots.py`。

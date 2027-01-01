@@ -1,6 +1,7 @@
 """python3 -m unittest discover relay   (Ollamaは使わない)"""
 import http.client
 import json
+import tempfile
 import threading
 import unittest
 
@@ -26,7 +27,9 @@ def scripted(*replies):
 
 
 def storyteller(messages, schema, timeout):
-    """場面ごとに違う話を返す。"""
+    """場面ごとに違う話を返す。採点なら全部2点。"""
+    if "marks" in schema["properties"]:
+        return json.dumps({"marks": [2] * 7, "comment": "よく考えたね！"}, ensure_ascii=False)
     n = sum(m["role"] == "user" for m in messages)
     out = {"story": f"きみは{n}番目の部屋に着いた。", "choices": ["進む", "調べる", "話す"]}
     return json.dumps({**out, "goal": "宝を見つける", "title": "部屋の冒険"}, ensure_ascii=False)
@@ -119,7 +122,7 @@ class Flow(unittest.TestCase):
             seen = []
             a = Adventures(lambda m, s, t: seen.append(m) or storyteller(m, s, t))
             v = self.play(a, rolls)
-            self.assertEqual((v["scene"], v["choices"], v["title"], v["wins"]), (8, [], "部屋の冒険", wins))
+            self.assertEqual((v["scene"], v["choices"], v["title"], sum(r > 0 for r in v["rolls"])), (8, [], "部屋の冒険", wins))
             self.assertIn(word, seen[-1][-1]["content"])
             self.assertEqual(len(seen), TOTAL)
 
@@ -167,9 +170,103 @@ class Flow(unittest.TestCase):
         a = Adventures(storyteller)
         first = a.start("sky")["sid"]
         for _ in range(Adventures.MAX):
-            a.start("sky")
+            a.start("sky", True)
         self.assertEqual(len(a.sessions), Adventures.MAX)
         self.assertNotIn(first, a.sessions)
+
+
+class Save(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.file = Path(self.dir.name) / "save.json"
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def open(self, ask=storyteller):
+        """中継プログラムを動かし直したのと同じ。"""
+        return Adventures(ask, file=self.file)
+
+    def test_resume_after_restart_to_the_end(self):
+        v = self.open().start("desert")
+        while v["scene"] < TOTAL:
+            a = self.open()
+            saved = a.saved()
+            self.assertEqual({**v, "pending": None}, saved)
+            v = a.next(v["sid"], v["scene"], 0, 6 if v["need"] else 0)
+        self.assertEqual(v["rolls"], [6, 6, 6])
+        a = self.open()
+        self.assertIsNone(a.saved())  # 終わった話は「続きから」に出さない
+        self.assertEqual(a.score(v["sid"])["total"], 100)  # 採点は動かし直したあとでもできる
+        self.assertEqual(self.file.stat().st_mode & 0o777, 0o600)
+
+    def test_roll_cannot_be_changed(self):
+        a = self.open()
+        v = a.next(a.start("sea")["sid"], 1, 0)
+        broken = self.open(lambda *_: "x")
+        with self.assertRaises(AdventureError):
+            broken.next(v["sid"], 2, 1, 1)
+        a = self.open()
+        self.assertEqual(a.saved()["pending"], {"choice": 1, "roll": 1})
+        for choice, roll in ((1, 6), (0, 1)):
+            with self.assertRaises(AdventureError):
+                a.next(v["sid"], 2, choice, roll)
+        self.assertEqual(a.next(v["sid"], 2, 1, 1)["rolls"], [-1])
+        self.assertIsNone(self.open().saved()["pending"])
+
+    def test_new_story_replaces_only_when_told(self):
+        a = self.open()
+        old = a.start("sea")
+        with self.assertRaises(AdventureError) as c:
+            a.start("sky")
+        self.assertEqual(c.exception.code, "has_save")
+        with self.assertRaises(AdventureError):
+            self.open(lambda *_: "x").start("sky", True)
+        self.assertEqual(self.open().saved()["sid"], old["sid"])  # 新しい話ができなければ、前の話は残る
+        new = self.open().start("sky", True)
+        self.assertEqual(self.open().saved()["sid"], new["sid"])
+
+    def test_drop(self):
+        a = self.open()
+        v = a.start("sea")
+        a.drop("ほかの話")
+        self.assertIsNotNone(a.saved())
+        a.drop(v["sid"])
+        self.assertIsNone(self.open().saved())
+        with self.assertRaises(AdventureError):
+            a.next(v["sid"], 1, 0)
+
+    def test_broken_file(self):
+        for text in ("", "{", "[]", "null", '{"sid": "a"}'):
+            self.file.write_text(text)
+            self.assertIsNone(self.open().saved())
+        self.open().start("sea")
+        self.assertIsNotNone(self.open().saved())
+
+
+class Score(unittest.TestCase):
+    def test_points(self):
+        self.assertEqual([choice_points([n] * 7) for n in (0, 1, 2)], [0, 20, 40])
+
+    def test_parse(self):
+        good = {"marks": [0, 1, 2, 2, 2, 1, 0], "comment": "いいね!"}
+        self.assertEqual(parse_score(json.dumps(good)), {**good, "comment": "いいね！"})
+        for bad in ("", "[]", "{}", {**good, "marks": [1] * 6}, {**good, "marks": [3] * 7}, {**good, "marks": [True] * 7}):
+            with self.assertRaises(ValueError):
+                parse_score(bad if isinstance(bad, str) else json.dumps(bad))
+        self.assertIn("がんばりました", parse_score(json.dumps({**good, "comment": "good"}))["comment"])
+
+    def test_only_once_and_only_at_the_end(self):
+        seen = []
+        a = Adventures(storyteller, judge=lambda *m: seen.append(1) or storyteller(*m))
+        v = a.start("sea")
+        with self.assertRaises(AdventureError):
+            a.score(v["sid"])
+        while v["scene"] < TOTAL:
+            v = a.next(v["sid"], v["scene"], 0, 1 if v["need"] else 0)
+        want = {"total": 40, "dice": 0, "choice": 40, "comment": "よく考えたね！"}
+        self.assertEqual([a.score(v["sid"]), a.score(v["sid"])], [want, want])
+        self.assertEqual(len(seen), 1)
 
 
 class Http(unittest.TestCase):
@@ -212,8 +309,17 @@ class Http(unittest.TestCase):
             self.assertEqual(self.post("/start", None, raw=raw.encode("latin-1"))[0], 400)
         self.assertEqual(self.post("/start", {"world": ["sea"]})[0], 400)
 
-    def test_hello_warms(self):
-        self.assertEqual(self.post("/hello", {}), (200, {"ok": True}))
+    def test_save_routes(self):
+        v = self.post("/start", {"world": "sea"})[1]
+        self.assertEqual(self.post("/start", {"world": "sky"}), (409, {"error": "has_save"}))
+        self.assertEqual(self.post("/saved", {})[1]["saved"]["story"], v["story"])
+        self.assertEqual(self.post("/score", {"sid": v["sid"]})[0], 409)
+        self.assertEqual(self.post("/drop", {"sid": ["x"]})[0], 200)
+        self.assertEqual(self.post("/drop", {"sid": v["sid"]})[0], 200)
+        self.assertEqual(self.post("/saved", {}), (200, {"saved": None}))
+
+    def test_saved_warms(self):
+        self.assertEqual(self.post("/saved", {}), (200, {"saved": None}))
         self.assertTrue(self.warmed.wait(2))
 
 

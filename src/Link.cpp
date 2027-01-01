@@ -17,12 +17,11 @@ namespace {
 constexpr uint32_t kWifiMs = 15000;
 constexpr int kConnectMs = 4000;
 constexpr uint16_t kReplyMs = 40000;  // 中継プログラムがあきらめる時間(25秒)より長くする
-constexpr int kHelloId = 0;
 
 struct Result {
-  int id;
+  Order order;
   Fault fault;
-  Page page;
+  Reply reply;
 };
 QueueHandle_t orders, results;
 volatile const char* doing = "";
@@ -97,16 +96,12 @@ void run(void*) {
   for (;;) {
     Order* order = nullptr;
     xQueueReceive(orders, &order, portMAX_DELAY);
-    std::string reply;
-    if (order->id == kHelloId) {
-      post("/hello", "{}", reply);
-    } else {
-      auto* r = new Result();
-      r->id = order->id;
-      r->fault = post(order->path().c_str(), order->body(), reply);
-      if (r->fault == Fault::None) r->fault = parseReply(reply, r->page);
-      xQueueSend(results, &r, portMAX_DELAY);
-    }
+    auto* r = new Result();
+    r->order = *order;
+    std::string json;
+    r->fault = post(order->path(), order->body(), json);
+    if (r->fault == Fault::None) r->fault = parseReply(order->kind, json, r->reply);
+    xQueueSend(results, &r, portMAX_DELAY);
     doing = "";
     delete order;
   }
@@ -118,8 +113,8 @@ void begin() {
   WiFi.persistent(false);  // Wi-Fiの情報を保存領域に残さない
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);  // 省電力で、中継プログラムを探す返事を聞きもらさないように
-  orders = xQueueCreate(4, sizeof(Order*));
-  results = xQueueCreate(4, sizeof(Result*));
+  orders = xQueueCreate(8, sizeof(Order*));
+  results = xQueueCreate(8, sizeof(Result*));
   xTaskCreatePinnedToCore(run, "link", 8192, nullptr, 1, nullptr, 0);
 }
 
@@ -128,24 +123,18 @@ void send(const Order& order) {
   if (xQueueSend(orders, &o, 0) != pdTRUE) {
     delete o;
     auto* r = new Result();
-    r->id = order.id;
+    r->order = order;
     r->fault = Fault::Busy;
     if (xQueueSend(results, &r, 0) != pdTRUE) delete r;
   }
 }
 
-void hello() {
-  Order o;
-  o.id = kHelloId;
-  send(o);
-}
-
-bool receive(int& orderId, Fault& fault, Page& page) {
+bool receive(Order& order, Fault& fault, Reply& reply) {
   Result* r = nullptr;
   if (xQueueReceive(results, &r, 0) != pdTRUE) return false;
-  orderId = r->id;
+  order = r->order;
   fault = r->fault;
-  page = r->page;
+  reply = r->reply;
   delete r;
   return true;
 }

@@ -24,45 +24,63 @@ const Scene kScenes[kTotal] = {
 };
 constexpr uint32_t kWaitMs = 4000;  // gemma2:9bの2場面目からと同じくらい
 
-Order order;
-bool waiting = false;
-uint32_t sentAt = 0;
-int wins = 0;
+std::vector<Order> orders;
+uint32_t since = 0;
+Page current;  // 電源を切ると消える
 Fault failNext = Fault::None;
 
 }  // namespace
 
 void begin() {}
-void hello() {}
 void failOnce(Fault f) { failNext = f; }
 
 void send(const Order& o) {
-  order = o;
-  waiting = true;
-  sentAt = millis();
+  if (orders.empty()) since = millis();
+  orders.push_back(o);
 }
 
-bool receive(int& orderId, Fault& fault, Page& page) {
-  if (!waiting || millis() - sentAt < kWaitMs) return false;
-  waiting = false;
-  orderId = order.id;
-  fault = failNext;
-  failNext = Fault::None;
-  if (fault != Fault::None) return true;
-  const int i = order.start ? 0 : order.scene;
-  if (order.start) wins = 0;
-  if (order.roll >= 4) ++wins;
-  page = Page();
-  page.sid = "demo";
-  page.scene = i + 1;
-  page.total = kTotal;
-  page.goal = "忘れ物の帽子を見つける";
-  page.need = page.scene == 2 ? 3 : page.scene == 4 || page.scene == 6 ? 4 : 0;
-  page.wins = wins;
-  page.story = kScenes[i].story;
-  page.title = page.scene == kTotal ? "風にのった帽子" : "";
-  for (auto c : kScenes[i].choices)
-    if (c) page.choices.push_back(c);
+bool receive(Order& order, Fault& fault, Reply& reply) {
+  if (orders.empty()) return false;
+  const Order::Kind kind = orders[0].kind;
+  const bool quick = kind == Order::Kind::Saved || kind == Order::Kind::Drop;
+  if (millis() - since < (quick ? 200 : kWaitMs)) return false;
+  order = orders[0];
+  orders.erase(orders.begin());
+  since = millis();
+  fault = Fault::None;
+  reply = Reply();
+  if (!quick && failNext != Fault::None) {
+    fault = failNext;
+    failNext = Fault::None;
+    return true;
+  }
+  if (kind == Order::Kind::Drop) {
+    current = Page();
+  } else if (kind == Order::Kind::Saved) {
+    reply.hasSave = current.scene > 0 && !current.ending();
+    reply.page = current;
+  } else if (kind == Order::Kind::Score) {
+    for (int r : current.rolls) reply.score.dice += r > 0 ? 20 : 0;
+    reply.score.choice = 31;
+    reply.score.total = reply.score.dice + reply.score.choice;
+    reply.score.comment = "カエルの話をよく聞いたのがよかったね！次は橋の下も見てみよう。";
+  } else {
+    const int i = kind == Order::Kind::Start ? 0 : order.scene;
+    Page p;
+    if (i) p.rolls = current.rolls;
+    if (order.roll) p.rolls.push_back(order.roll >= current.need ? order.roll : -order.roll);
+    p.sid = "demo";
+    p.world = i ? current.world : order.world;
+    p.scene = i + 1;
+    p.total = kTotal;
+    p.goal = "忘れ物の帽子を見つける";
+    p.need = p.scene == 2 ? 3 : p.scene == 4 || p.scene == 6 ? 4 : 0;
+    p.story = kScenes[i].story;
+    p.title = p.scene == kTotal ? "風にのった帽子" : "";
+    for (auto c : kScenes[i].choices)
+      if (c) p.choices.push_back(c);
+    reply.page = current = p;
+  }
   return true;
 }
 

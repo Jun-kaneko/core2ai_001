@@ -5,6 +5,9 @@ __pycache__/
 platformio_local.ini
 include/secrets.h
 relay/config.json
+# 中断した話
+relay/save.json
+relay/save.tmp
 # 試し遊びの記録と、撮ったままの画面
 runs/
 backup/

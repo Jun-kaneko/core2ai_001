@@ -1,5 +1,6 @@
 """物語の進行、Ollamaへの指示文、返事の検査。通信には触れないので、そのままテストできる。"""
 import json
+import os
 import random
 import re
 import threading
@@ -18,6 +19,7 @@ ENDING_MAX = 140  # 結末は選択肢がないので、長めでよい
 CHOICE_MAX = 17   # 16ドットの字で1行
 TITLE_MAX = 14
 ENDS = "。！？」…"   # 文の終わりとして認める字
+DICE_POINTS = 20   # 成功1回の点。3回で60点
 TRIES = 3
 BUDGET_S = 25     # 1場面にかけてよい時間。Core2はこれより長く待つ
 MIN_TRY_S = 3     # 残りがこれより短ければ、作り直しを始めない
@@ -193,9 +195,47 @@ def next_prompt(scene, goal, choice, roll, wins, used=()):
     return "\n".join(lines + [last] if last else lines)
 
 
-def write_scene(ask, messages, kind, previous=(), log=lambda **k: None, clock=time.monotonic):
-    """Ollamaに1場面を書かせ、検査に通るまで作り直す。askは (messages, schema, 秒) を受けて文字列を返す。"""
-    schema = {"first": FIRST_SCHEMA, "scene": SCENE_SCHEMA, "end": END_SCHEMA}[kind]
+SCORE_SYSTEM = "あなたは冒険ゲームの採点係です。主人公の行動が、目的に近づくものだったかを公平に採点します。"
+COMMENT_MAX = 40
+SCORE_SCHEMA = _schema(
+    marks={"type": "array", "items": {"type": "integer", "enum": [0, 1, 2]}, "minItems": TOTAL - 1, "maxItems": TOTAL - 1},
+    comment=_TEXT,
+)
+
+
+def score_prompt(goal, stories, chosen):
+    lines = [f"主人公の目的: {goal}"]
+    for i, (story, choice) in enumerate(zip(stories, chosen), 1):
+        lines.append(f"場面{i}: {story}\n行動{i}: {choice}")
+    lines.append(
+        f"marksに、行動1から行動{TOTAL - 1}までの点を順に書く。2=目的に近づく行動、1=どちらともいえない、"
+        "0=目的から遠ざかる、逃げる、あきらめる行動。結果の運のよさではなく、行動の選び方だけを見る。"
+        "commentには、選び方をほめるか、次へのヒントになるひとことを、小学生にもわかる日本語で30文字以内で書く。"
+    )
+    return "\n".join(lines)
+
+
+def choice_points(marks):
+    """選び方の点。満点は40。"""
+    return round(sum(marks) * 40 / (2 * (TOTAL - 1)))
+
+
+def parse_score(raw):
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise ValueError("JSONの形が崩れている") from None
+    marks = data.get("marks") if isinstance(data, dict) else None
+    if not isinstance(marks, list) or len(marks) != TOTAL - 1 or not all(type(m) is int and 0 <= m <= 2 for m in marks):
+        raise ValueError(f"marksは0から2の数を{TOTAL - 1}個")
+    comment = clean(data["comment"]) if isinstance(data.get("comment"), str) else ""
+    if problem(comment, COMMENT_MAX):  # ひとことだけのために採点し直さない
+        comment = "最後までよくがんばりました。"
+    return {"marks": marks, "comment": comment}
+
+
+def ask_until_ok(ask, messages, schema, check, kind, log=lambda **k: None, clock=time.monotonic):
+    """Ollamaに書かせ、checkが通るまで作り直す。askは (messages, schema, 秒) を受けて文字列を返す。"""
     start = clock()
     extra = []
     for attempt in range(1, TRIES + 1):
@@ -205,18 +245,28 @@ def write_scene(ask, messages, kind, previous=(), log=lambda **k: None, clock=ti
         t = clock()
         raw = ask(messages + extra, schema, left)
         try:
-            out = parse(raw, kind, previous)
+            out = check(raw)
         except ValueError as e:
             log(kind=kind, attempt=attempt, seconds=clock() - t, rejected=str(e), raw=raw)
             # だめだった返事そのものは見せない。見せると、同じ間違いを写すことが多かった
-            extra = [{"role": "user", "content": f"注意: {e}。これを守って、この場面を新しく書く。"}]
+            extra = [{"role": "user", "content": f"注意: {e}。これを守って、新しく書く。"}]
             continue
         log(kind=kind, attempt=attempt, seconds=clock() - t)
         return out
     raise AdventureError("bad_reply", 502)
 
 
+def write_scene(ask, messages, kind, previous=(), log=lambda **k: None, clock=time.monotonic):
+    schema = {"first": FIRST_SCHEMA, "scene": SCENE_SCHEMA, "end": END_SCHEMA}[kind]
+    return ask_until_ok(ask, messages, schema, lambda raw: parse(raw, kind, previous), kind, log, clock)
+
+
 class Session:
+    """1つの話。save() の内容だけで、続きから作り直せる。"""
+
+    FIELDS = ("sid", "world", "messages", "goal", "used_choices", "scene", "wins", "rolls", "chosen", "view",
+              "last_move", "pending", "score")
+
     def __init__(self, sid, world):
         self.sid, self.world = sid, world
         self.lock = threading.Lock()
@@ -226,49 +276,130 @@ class Session:
         self.used_choices = []
         self.scene = 0
         self.wins = 0
-        self.view = None      # 今の場面として返した内容
+        self.rolls = []        # 振った目。失敗は負の数
+        self.chosen = []       # 選んだ行動
+        self.view = None       # 今の場面として返した内容
         self.last_move = None  # 今の場面に来たときの操作。同じ依頼が届いたら作り直さずに返す
+        self.pending = None    # サイコロを振ったのに、まだ次の場面ができていない操作。振り直しを防ぐ
+        self.score = None
+
+    def save(self):
+        return {k: getattr(self, k) for k in self.FIELDS}
+
+    @classmethod
+    def load(cls, data):
+        s = cls(data["sid"], data["world"])
+        for k in cls.FIELDS:
+            setattr(s, k, data[k])
+        if s.world not in WORLDS or not 1 <= s.scene <= TOTAL or s.view["sid"] != s.sid:
+            raise ValueError("保存の中身がおかしい")
+        return s
+
+    def stories(self):
+        return [json.loads(m["content"])["story"] for m in self.messages if m["role"] == "assistant"]
 
     def advance(self, ask, log, choice=None, roll=0):
         """次の場面を作る。失敗したら何も変えないので、同じ操作をもう一度試せる。"""
         scene = self.scene + 1
         kind = "first" if scene == 1 else "end" if scene == TOTAL else "scene"
-        wins = self.wins + (1 if roll and roll >= DICE[self.scene] else 0)
+        ok = bool(roll) and roll >= DICE[self.scene]
+        wins = self.wins + ok
         if kind == "first":
+            action = None
             prompt = first_prompt(self.world, random.sample(WORDS, 2))
         else:
-            prompt = next_prompt(scene, self.goal, self.view["choices"][choice], roll, wins, self.used_choices)
+            action = self.view["choices"][choice]
+            prompt = next_prompt(scene, self.goal, action, roll, wins, self.used_choices)
         user = {"role": "user", "content": prompt}
-        previous = [m["content"] for m in self.messages if m["role"] == "assistant"]
-        previous = [json.loads(p)["story"] for p in previous]
         messages = [{"role": "system", "content": SYSTEM}, *self.messages, user]
-        out = write_scene(ask, messages, kind, previous, log)
+        out = write_scene(ask, messages, kind, self.stories(), log)
         self.messages += [user, {"role": "assistant", "content": json.dumps(out, ensure_ascii=False)}]
         self.goal = out.get("goal", self.goal)
         self.scene, self.wins = scene, wins
         self.used_choices = (self.used_choices + out.get("choices", []))[-6:]
+        if action:
+            self.chosen.append(action)
+        if roll:
+            self.rolls.append(roll if ok else -roll)
         self.view = {
-            "sid": self.sid, "scene": scene, "total": TOTAL, "goal": self.goal,
+            "sid": self.sid, "world": self.world, "scene": scene, "total": TOTAL, "goal": self.goal,
             "story": out["story"], "choices": out.get("choices", []), "title": out.get("title", ""),
-            "need": DICE.get(scene, 0), "wins": wins,
+            "need": DICE.get(scene, 0), "rolls": self.rolls[:],
         }
         return self.view
 
+    def rate(self, ask, log):
+        """結末のあとに1回だけ採点する。サイコロ60点、選び方40点。"""
+        if not self.score:
+            messages = [{"role": "system", "content": SCORE_SYSTEM},
+                        {"role": "user", "content": score_prompt(self.goal, self.stories(), self.chosen)}]
+            out = ask_until_ok(ask, messages, SCORE_SCHEMA, parse_score, "score", log)
+            dice, choice = self.wins * DICE_POINTS, choice_points(out["marks"])
+            self.score = {"total": dice + choice, "dice": dice, "choice": choice, "comment": out["comment"]}
+        return self.score
+
 
 class Adventures:
-    """遊んでいる途中の話を預かる。メモリーにだけ置くので、中継プログラムを止めると消える。"""
+    """話を預かる。一番新しい話だけを、1場面ごとにファイルへ保存する。fileがNoneなら保存しない。"""
 
     MAX = 8
     IDLE_S = 3600
 
-    def __init__(self, ask, log=lambda **k: None, new_id=lambda: f"{random.getrandbits(64):016x}"):
-        self.ask, self.log, self.new_id = ask, log, new_id
+    def __init__(self, ask, log=lambda **k: None, file=None, judge=None, new_id=lambda: f"{random.getrandbits(64):016x}"):
+        self.ask, self.judge, self.log, self.file, self.new_id = ask, judge or ask, log, file, new_id
         self.sessions = {}
+        self.latest = None  # 保存してある話
         self.lock = threading.Lock()
+        if file and file.exists():
+            try:
+                self.latest = Session.load(json.loads(file.read_text("utf8")))
+                self.sessions[self.latest.sid] = self.latest
+            except (ValueError, KeyError, TypeError, AttributeError, OSError):
+                log(save="読めないので使わない")
 
-    def start(self, world):
+    def _write(self):
+        if not self.file:
+            return
+        if not self.latest:
+            self.file.unlink(missing_ok=True)
+            return
+        # 途中で止まっても前の保存が壊れないように、別のファイルに書いてから置き換える
+        temp = self.file.with_suffix(".tmp")
+        with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf8") as f:
+            json.dump(self.latest.save(), f, ensure_ascii=False)
+        os.replace(temp, self.file)
+
+    def _keep(self, s):
+        with self.lock:
+            if self.latest is s:
+                self._write()
+
+    def _unfinished(self):
+        return self.latest if self.latest and self.latest.scene < TOTAL else None
+
+    def saved(self):
+        """中断した話。なければNone。"""
+        with self.lock:
+            s = self._unfinished()
+            if not s:
+                return None
+            pending = s.pending and {"choice": s.pending[1], "roll": s.pending[2]}
+            return {**s.view, "pending": pending}
+
+    def drop(self, sid):
+        with self.lock:
+            self.sessions.pop(sid if isinstance(sid, str) else None, None)
+            if self.latest and self.latest.sid == sid:
+                self.latest = None
+                self._write()
+
+    def start(self, world, replace=False):
+        """中断した話があるのに replace が無ければ断る。前の話は、新しい話の1場面目ができてから消す。"""
         if world not in WORLDS:
             raise AdventureError("bad_request")
+        with self.lock:
+            if self._unfinished() and not replace:
+                raise AdventureError("has_save", 409)
         s = Session(self.new_id(), world)
         view = s.advance(self.ask, self.log)
         with self.lock:
@@ -277,25 +408,45 @@ class Adventures:
                 del self.sessions[k]
             while len(self.sessions) >= self.MAX:
                 del self.sessions[min(self.sessions, key=lambda k: self.sessions[k].used)]
-            self.sessions[s.sid] = s
+            self.sessions[s.sid] = self.latest = s
+            self._write()
         return view
+
+    def _get(self, sid):
+        with self.lock:
+            s = self.sessions.get(sid)
+            if not s and self.latest and self.latest.sid == sid:  # 長く中断していた話
+                s = self.sessions[sid] = self.latest
+        if not s:
+            raise AdventureError("gone", 410)
+        s.used = time.monotonic()
+        return s
 
     def next(self, sid, scene, choice, roll=0):
         if type(sid) is not str or any(type(v) is not int for v in (scene, choice, roll)):
             raise AdventureError("bad_request")
         if not 0 <= choice <= 2 or not 1 <= scene < TOTAL or not (1 <= roll <= 6 if scene in DICE else roll == 0):
             raise AdventureError("bad_request")
-        with self.lock:
-            s = self.sessions.get(sid)
-        if not s:
-            raise AdventureError("gone", 410)
-        move = (scene, choice, roll)
+        s = self._get(sid)
+        move = [scene, choice, roll]
         with s.lock:  # 同じ依頼が重なったら、先の1つが終わるまで待つ
-            s.used = time.monotonic()
             if s.last_move == move:
                 return s.view
-            if s.scene != scene:
+            if s.scene != scene or (s.pending and s.pending != move):
                 raise AdventureError("stale", 409)
+            if roll and not s.pending:
+                s.pending = move
+                self._keep(s)
             view = s.advance(self.ask, self.log, choice, roll)
-            s.last_move = move
+            s.last_move, s.pending = move, None
+            self._keep(s)
             return view
+
+    def score(self, sid):
+        s = self._get(sid if isinstance(sid, str) else "")
+        with s.lock:
+            if s.scene != TOTAL:
+                raise AdventureError("stale", 409)
+            out = s.rate(self.judge, self.log)
+            self._keep(s)
+            return out

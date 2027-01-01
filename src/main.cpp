@@ -9,6 +9,7 @@
 #include "Layout.h"
 #include "Link.h"
 #include "Quest.h"
+#include "Record.h"
 #include "Ui.h"
 
 #ifdef DEMO
@@ -30,7 +31,10 @@ Dice dice(esp_random);
 At shown = At::Title;       // 直前の画面。変わったら、音や文字送りを始める
 uint32_t shownAt = 0;       // 今の画面になった時刻
 uint32_t doneAt = 0;        // サイコロの目が決まった時刻。0ならまだ
-bool asking = false;        // 「やめますか」を出している
+bool asking = false;        // 「続ける、中断する、やめる」を出している
+bool simulated = false;     // シリアルからの操作が混ざった回は、最高得点に残さない
+bool newRecord = false, judged = false;
+int bests[kWorldCount];
 int sound = 1;
 uint32_t slowestFrame = 0;  // 測る用
 uint32_t orderedAt = 0, lastWait = 0;
@@ -49,8 +53,10 @@ constexpr Rect kWide = {60, 186, 200, 46};
 constexpr Rect kDieArea = {90, 84, 140, 130};
 constexpr Rect kAskLeft = {24, 140, 132, 46};
 constexpr Rect kAskRight = {164, 140, 132, 46};
+constexpr Rect kAskRows[] = {{40, 52, 240, 46}, {40, 106, 240, 46}, {40, 160, 240, 46}};
+constexpr Rect kResume = {6, 205, 308, 32};
 
-Rect worldRect(int i) { return {6 + i % 3 * 104, 40 + i / 3 * 98, 100, 94}; }
+Rect worldRect(int i) { return {6 + i % 3 * 104, 37 + i / 3 * 84, 100, 81}; }
 Rect choiceRect(int i) { return {6, 139 + i * 34, 308, 31}; }
 
 struct Input {
@@ -62,7 +68,7 @@ struct Input {
 
 bool dumpRequested = false, fakeShake = false;
 
-// 開発用。「t160,120」で触れる、「r」で振る、「h」で丸印、「s」で画面の画素、「i」で状態、「f9」で次の返事を失敗にする(仮の物語だけ)
+// 開発用。「t160,120」で触れる、「r」で振る、「h」で丸印、「s」で画面の画素、「i」で状態、「b0,71」で舞台0の最高得点を71にする(-1で消す)、「f9」で次の返事を失敗にする(仮の物語だけ)
 void handleSerial(Input& in) {
   static char buf[16];
   static size_t n = 0;
@@ -74,11 +80,13 @@ void handleSerial(Input& in) {
     }
     buf[n] = 0;
     n = 0;
+    if (buf[0] == 't' || buf[0] == 'r') simulated = true;
     int x, y;
     if (sscanf(buf, "t%d,%d", &x, &y) == 2) in.x = x, in.y = y;
     if (buf[0] == 'h') in.home = true;
     if (buf[0] == 'r') fakeShake = true;
     if (buf[0] == 's') dumpRequested = true;
+    if (sscanf(buf, "b%d,%d", &x, &y) == 2 && x >= 0 && x < kWorldCount) record::set(kWorlds[x].id, y);
 #ifdef DEMO
     if (sscanf(buf, "f%d", &x) == 1) link_::failOnce((Fault)x);
 #endif
@@ -155,9 +163,14 @@ void onEnter(At at) {
     case At::Failed: feedback::play(Effect::Error); break;
     case At::Ending:
       layoutStory(300, 7);
+      judged = newRecord = false;
       feedback::play(Effect::End);
       break;
-    case At::Title: link_::hello(); break;
+    case At::Title:
+      quest.checkSave();
+      for (int i = 0; i < kWorldCount; ++i) bests[i] = record::best(kWorlds[i].id);
+      break;
+    case At::Score: break;
   }
 }
 
@@ -177,19 +190,35 @@ void updateRolling(const Input& in) {
   }
 }
 
+void start(int world, bool replace) {
+  simulated = false;
+  feedback::play(Effect::Start);
+  quest.begin(world, replace);
+}
+
 void update(const Input& in) {
   const At at = quest.at();
   const bool ready = millis() - shownAt >= kGuardMs;
   if (asking) {
-    if (in.home || in.tapped(kAskLeft)) asking = false;
-    else if (in.tapped(kAskRight)) asking = false, quest.quit();
+    const bool keep = quest.canSuspend();  // 1場面目ができる前は「続ける」と「やめる」だけ
+    if (in.home || in.tapped(kAskRows[0])) asking = false;
+    else if (keep && in.tapped(kAskRows[1])) asking = false, quest.suspend();
+    else if (in.tapped(kAskRows[2])) asking = false, quest.discard();
     else return;
     feedback::play(Effect::Tap);
     return;
   }
-  if (in.home && at != At::Title) {
+  if (quest.askReplace() >= 0) {
+    const int world = quest.askReplace();
+    if (in.home || in.tapped(kAskLeft)) quest.cancelReplace(), feedback::play(Effect::Tap);
+    else if (in.tapped(kAskRight)) start(world, true);
+    return;
+  }
+  // 転がり始めたら、目が伝わるまで離れられない。振り直しを防ぐため
+  const bool rolling = at == At::Rolling && (doneAt || dice.phase() != Dice::Phase::Ready);
+  if (in.home && at != At::Title && !rolling) {
     feedback::play(Effect::Tap);
-    if (at == At::Failed || at == At::Ending) quest.quit();
+    if (at == At::Ending || at == At::Score) quest.suspend();
     else asking = true;
     return;
   }
@@ -201,10 +230,11 @@ void update(const Input& in) {
         feedback::play(Effect::Tap);
       }
       for (int i = 0; ready && i < kWorldCount; ++i)
-        if (in.tapped(worldRect(i))) {
-          feedback::play(Effect::Start);
-          quest.begin(i);
-        }
+        if (in.tapped(worldRect(i))) start(i, false);
+      if (ready && quest.save() == Quest::Save::Found && in.tapped(kResume)) {
+        feedback::play(Effect::Start);
+        quest.resume();
+      }
       break;
     case At::Reading:
       if (!storyDone()) {
@@ -225,7 +255,7 @@ void update(const Input& in) {
         quest.retry();
       } else if (in.tapped(quest.canRetry() ? kRight : kWide)) {
         feedback::play(Effect::Tap);
-        quest.quit();
+        quest.suspend();
       }
       break;
     case At::Ending:
@@ -233,7 +263,22 @@ void update(const Input& in) {
         if (ready && in.x >= 0) shownAt = millis() - storyLength * kCharMs - kGuardMs;
       } else if (in.tapped(kWide)) {
         feedback::play(Effect::Tap);
-        quest.quit();
+        quest.showScore();
+      }
+      break;
+    case At::Score:
+      if (quest.scored() && !judged) {
+        judged = true;
+        newRecord = !simulated && record::submit(kWorlds[quest.world()].id, quest.score().total);
+        feedback::play(newRecord ? Effect::End : Effect::Good);
+      }
+      if (!ready) break;
+      if (!quest.scored() && quest.scoreFault() != Fault::None && quest.scoreFault() != Fault::Gone && in.tapped(kLeft)) {
+        feedback::play(Effect::Tap);
+        quest.retryScore();
+      } else if (in.tapped(quest.scoreFault() == Fault::None ? kWide : kRight)) {
+        feedback::play(Effect::Tap);
+        quest.suspend();
       }
       break;
     case At::Waiting: break;
@@ -249,7 +294,7 @@ void drawTitle() {
   }
   canvas.fillScreen(ui::kBg);
   ui::text(canvas, "どこへ行く?", 10, 20, 24, ui::kWhite, middle_left);
-  char buf[12];
+  char buf[24];
   snprintf(buf, sizeof(buf), "電池%d%%", battery);
   ui::text(canvas, buf, 224, 20, 16, ui::kSub, middle_right);
   ui::button(canvas, kSoundButton, kSoundNames[sound], 16);
@@ -257,8 +302,22 @@ void drawTitle() {
     const Rect r = worldRect(i);
     canvas.fillRoundRect(r.x, r.y, r.w, r.h, 8, art::sky(i));
     canvas.drawRoundRect(r.x, r.y, r.w, r.h, 8, art::tint(i));
-    art::icon(canvas, i, r.x + r.w / 2, r.y + 34);
-    ui::text(canvas, kWorlds[i].name, r.x + r.w / 2, r.y + 76, 16, ui::kWhite);
+    art::icon(canvas, i, r.x + r.w / 2, r.y + 22);
+    ui::text(canvas, kWorlds[i].name, r.x + r.w / 2, r.y + 51, 16, ui::kWhite);
+    if (bests[i] >= 0) snprintf(buf, sizeof(buf), "最高%d点", bests[i]);
+    ui::text(canvas, bests[i] >= 0 ? buf : "-", r.x + r.w / 2, r.y + 70, 16, bests[i] >= 0 ? ui::kAccent : ui::kSub);
+  }
+  switch (quest.save()) {
+    case Quest::Save::Found: {
+      const Page& p = quest.savedPage();
+      char label[64];
+      snprintf(label, sizeof(label), "続きから: %s %d/%d", kWorlds[p.world].name, p.scene, p.total);
+      ui::button(canvas, kResume, label, 20, 0x246D49u);
+      break;
+    }
+    case Quest::Save::Checking: ui::text(canvas, "続きの話があるか調べています", 160, 221, 16, ui::kSub); break;
+    case Quest::Save::Unknown: ui::text(canvas, "中継プログラムにつながっていません", 160, 221, 16, ui::kSub); break;
+    case Quest::Save::None: ui::text(canvas, "途中で中断できます(下の丸印)", 160, 221, 16, ui::kSub); break;
   }
 }
 
@@ -378,9 +437,9 @@ void drawFailed() {
   drawCentered(t.detail, 134, 16, 19, ui::kSub);
   if (quest.canRetry()) {
     ui::button(canvas, kLeft, "もう一度", 24, 0x246D49u);
-    ui::button(canvas, kRight, "やめる", 24);
+    ui::button(canvas, kRight, quest.canSuspend() ? "中断する" : "やめる", 24);
   } else {
-    ui::button(canvas, kWide, "最初から", 24, 0x246D49u);
+    ui::button(canvas, kWide, "最初の画面へ", 24, 0x246D49u);
   }
 }
 
@@ -389,11 +448,50 @@ void drawEnding() {
   ui::text(canvas, quest.page().title, 160, 18, 20, ui::kAccent);
   drawStory(10, 36, lineSize == 20 ? 21 : 18);
   if (!storyDone()) return;
-  ui::button(canvas, kWide, "ほかの冒険へ", 24);
+  ui::button(canvas, kWide, "点数を見る", 24);
   // 左右の空きに、振った目を並べる。失敗は暗くする
   const auto& rolls = quest.rolls();
   for (int i = 0; i < (int)rolls.size() && i < 3; ++i)
     art::die(canvas, i == 2 ? 290 : 18 + i * 24, 209, 20, abs(rolls[i]), rolls[i] > 0 ? ui::kWhite : 0x6D6D55u);
+}
+
+void drawScore() {
+  canvas.fillScreen(art::sky(quest.world()));
+  const Score& s = quest.score();
+  char buf[40];
+  if (!quest.scored()) {
+    if (quest.scoreFault() == Fault::None) {
+      art::book(canvas, 160, 96, millis() - shownAt, art::tint(quest.world()));
+      ui::text(canvas, "採点しています", 160, 160, 20, ui::kWhite);
+    } else {
+      const FaultText t = describe(quest.scoreFault());
+      ui::text(canvas, "採点できませんでした", 160, 60, 24, ui::kWhite);
+      drawCentered(t.title, 104, 16, 19, ui::kSub);
+      if (quest.scoreFault() != Fault::Gone) ui::button(canvas, kLeft, "もう一度", 24, 0x246D49u);
+      ui::button(canvas, kRight, "最初の画面", 24);
+      return;
+    }
+  } else {
+    snprintf(buf, sizeof(buf), "%d点", s.total);
+    canvas.setFont(&fonts::lgfxJapanGothic_40);
+    canvas.setTextColor(ui::kAccent);
+    canvas.setTextDatum(middle_center);
+    canvas.drawString(buf, 160, 32);
+    if (newRecord) ui::text(canvas, "最高得点!", 312, 32, 16, ui::kGood, middle_right);
+    ui::text(canvas, "サイコロ", 20, 72, 16, ui::kWhite, middle_left);
+    const auto& rolls = quest.rolls();
+    for (int i = 0; i < (int)rolls.size() && i < 3; ++i)
+      art::die(canvas, 118 + i * 28, 72, 22, abs(rolls[i]), rolls[i] > 0 ? ui::kWhite : 0x6D6D55u);
+    snprintf(buf, sizeof(buf), "%d/60", s.dice);
+    ui::text(canvas, buf, 300, 72, 20, ui::kWhite, middle_right);
+    ui::text(canvas, "選び方", 20, 100, 16, ui::kWhite, middle_left);
+    canvas.fillRect(108, 95, 120, 10, ui::kDim);
+    canvas.fillRect(108, 95, s.choice * 3, 10, art::tint(quest.world()));
+    snprintf(buf, sizeof(buf), "%d/40", s.choice);
+    ui::text(canvas, buf, 300, 100, 20, ui::kWhite, middle_right);
+    drawCentered(s.comment, 132, 16, 18, ui::kWhite);
+  }
+  ui::button(canvas, kWide, "最初の画面へ", 24);
 }
 
 void draw() {
@@ -404,13 +502,21 @@ void draw() {
     case At::Rolling: drawRolling(); break;
     case At::Failed: drawFailed(); break;
     case At::Ending: drawEnding(); break;
+    case At::Score: drawScore(); break;
   }
   if (asking) {
-    canvas.fillRoundRect(12, 70, 296, 130, 10, ui::kBg);
-    canvas.drawRoundRect(12, 70, 296, 130, 10, ui::kSub);
-    ui::text(canvas, "冒険をやめますか?", 160, 106, 24, ui::kWhite);
-    ui::button(canvas, kAskLeft, "続ける", 24, 0x246D49u);
-    ui::button(canvas, kAskRight, "やめる", 24);
+    canvas.fillRoundRect(20, 34, 280, 190, 10, ui::kBg);
+    canvas.drawRoundRect(20, 34, 280, 190, 10, ui::kSub);
+    ui::button(canvas, kAskRows[0], "続ける", 24, 0x246D49u);
+    if (quest.canSuspend()) ui::button(canvas, kAskRows[1], "中断する(残す)", 24);
+    ui::button(canvas, kAskRows[2], "やめる(消す)", 24, 0x6D2424u);
+  } else if (quest.askReplace() >= 0) {
+    canvas.fillRoundRect(12, 50, 296, 150, 10, ui::kBg);
+    canvas.drawRoundRect(12, 50, 296, 150, 10, ui::kSub);
+    ui::text(canvas, "中断した話を消して", 160, 78, 24, ui::kWhite);
+    ui::text(canvas, "新しく始めますか?", 160, 108, 24, ui::kWhite);
+    ui::button(canvas, kAskLeft, "戻る", 24, 0x246D49u);
+    ui::button(canvas, kAskRight, "始める", 24, 0x6D2424u);
   }
 }
 
@@ -424,8 +530,9 @@ void setup() {
   feedback::setLevels(sound, 1);
   canvas.setColorDepth(8);
   const bool ok = canvas.createSprite(320, 240) != nullptr;
+  record::begin();
   link_::begin();
-  link_::hello();
+  onEnter(At::Title);
   Serial.printf("[%lu] ready heap=%u canvas=%d imu=%d\n", millis(), ESP.getFreeHeap(), ok, (int)M5.Imu.getType());
 }
 
@@ -442,19 +549,19 @@ void loop() {
   fakeShake = false;
 
   Order order;
-  if (quest.takeOrder(order)) {
-    orderedAt = millis();
+  while (quest.takeOrder(order)) {
+    if (order.id == quest.order().id) orderedAt = millis();
     link_::send(order);
   }
-  int id;
   Fault fault;
-  Page page;
-  if (link_::receive(id, fault, page)) {
+  Reply reply;
+  if (link_::receive(order, fault, reply)) {
     lastWait = millis() - orderedAt;
     // 話の中身と通信の設定は出さない
-    Serial.printf("[%lu] reply scene=%d fault=%d wait=%lu heap=%u\n", millis(), page.scene, (int)fault,
-                  (unsigned long)lastWait, ESP.getFreeHeap());
-    quest.receive(id, fault, page);
+    Serial.printf("%s%lu] reply %s scene=%d fault=%d wait=%lu score=%d heap=%u\n",
+                  order.kind == Order::Kind::Start || order.kind == Order::Kind::Next ? "[" : "(", millis(), order.path(),
+                  reply.page.scene, (int)fault, (unsigned long)lastWait, reply.score.total, ESP.getFreeHeap());
+    quest.receive(order, fault, reply);
   }
   if (quest.at() != shown) {
     shown = quest.at();
