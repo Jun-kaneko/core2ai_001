@@ -37,7 +37,11 @@ https://zenn.dev/kanekonkon/articles/392779a25a6629
 
 ## しくみ
 
-Core2 →(Wi-Fi)→ Macの中継プログラム → Ollama
+```mermaid
+graph LR
+    A[Core2] <-->|Wi-Fi| B[Macの中継プログラム]
+    B <--> C[Ollama]
+```
 
 Core2とOllamaの間に、Pythonで書いた「中継プログラム」を置きました。お店の受付係のようなもので、仕事は3つです。
 
@@ -81,7 +85,7 @@ python3 tools/setup.py
 
 `include/secrets.h`に、Wi-Fiの名前とパスワードを書き足します。
 
-```cpp
+```cpp:include/secrets.h
 #define WIFI_SSID "ここにWi-Fiの名前"
 #define WIFI_PASS "ここにWi-Fiのパスワード"
 ```
@@ -98,7 +102,7 @@ pio run -t upload
 
 `status`で次のように出れば、準備は完了です。
 
-```
+```text
 中継プログラム: 動作中
 Ollama: 動作中
 ```
@@ -132,11 +136,10 @@ Ollama: 動作中
 
 Ollamaの`/api/chat`は、`format`にJSONスキーマを渡すと、返事をその形にそろえてくれます。
 
-```python
+```python:relay/server.py
 body = {
-    "model": "gemma2:9b", "messages": messages, "format": schema,
-    "stream": False, "keep_alive": "15m",
-    "options": {"temperature": 0.8, "num_ctx": 4096, "num_predict": 300},
+    "model": self.model, "messages": messages, "format": schema, "stream": False, "keep_alive": "15m",
+    "options": {"temperature": temperature, "num_ctx": 4096, "num_predict": 300, "seed": random.getrandbits(31)},
 }
 ```
 
@@ -146,7 +149,7 @@ body = {
 
 「続きを書いて」だけでは、話が終わりに向かいません。そこで、場面の番号ごとに役割を決めて渡しました。
 
-```python
+```python:relay/adventure.py
 STAGES = {
     2: "目的への手がかりを1つ見つける。",
     3: "新しい人物か生き物に出会う。",
@@ -165,7 +168,7 @@ STAGES = {
 
 はじめは、失敗と伝えても、鍵探しに失敗した次の場面で怪しく光る箱が見つかってしまいました。そこで、結果を依頼の最後に移しました。
 
-```python
+```python:relay/adventure.py
 last = f"いちばん大事: storyの1文目は、「{choice}」が失敗して、困ったことになった様子にする。ほしいものは手に入らない。"
 ```
 
@@ -210,9 +213,9 @@ Core2の日本語フォントに無い字は、四角になってしまいます
 
 返事を待つ数秒の間も、演出を動かし、「やめる」操作を受け付けたいところです。通信をもう1つのCPUコアのタスクに分け、依頼と返事を列(キュー)で受け渡しました。
 
-```cpp
-orders = xQueueCreate(4, sizeof(Order*));
-results = xQueueCreate(4, sizeof(Result*));
+```cpp:src/Link.cpp
+orders = xQueueCreate(8, sizeof(Order*));
+results = xQueueCreate(8, sizeof(Result*));
 xTaskCreatePinnedToCore(run, "link", 8192, nullptr, 1, nullptr, 0);
 ```
 
