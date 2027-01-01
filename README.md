@@ -29,3 +29,12 @@ Wi-Fiなしで画面だけ試すときは `pio run -e demo -t upload`。
 - Core2の進行、サイコロ、折り返し、カードゲームのルールと相手: `pio test -e native`
 - カードゲームの相手の強さを測る: `tools/match.cpp`(使い方は先頭のコメント)
 - 中継プログラムを動かして1回遊ぶ: `python3 tools/play.py yokai`
+
+## 記事とコード
+
+- 1回目の記事(冒険)の時点: 目印 `article-1`
+- 2回目の記事(コインとカードゲーム)の時点: 目印 `article-2`
+
+## ライセンス
+
+[MIT](LICENSE)

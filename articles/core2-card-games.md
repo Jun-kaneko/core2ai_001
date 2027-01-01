@@ -34,7 +34,29 @@ https://zenn.dev/kanekonkon/articles/core2-ollama-adventure
 
 カードゲームの相手は、Core2の中のプログラムです。Ollamaは使わないので、Wi-Fiもいりません。
 
-<!-- リポジトリを公開したら、ここにURLを入れる -->
+## コードを入手する
+
+ソースコードは、前回と同じリポジトリで公開しています。
+
+https://github.com/Jun-kaneko/core2ai_001
+
+`article-2`は、この記事を書いた時点のコードに付けた目印です。はじめての場合は、次のように取得します。設定は[1回目の記事](https://zenn.dev/kanekonkon/articles/core2-ollama-adventure)と同じです。
+
+```bash
+git clone -b article-2 https://github.com/Jun-kaneko/core2ai_001.git
+```
+
+1回目の記事のフォルダーがあれば、その中で切り替えるだけです。自分用の設定ファイルは、そのまま使えます。
+
+```bash
+git fetch --tags
+git checkout article-2
+tools/relay.sh stop
+tools/relay.sh
+pio run -t upload
+```
+
+中継プログラムも変わったので、動かし直してから書き込みます。
 
 ## コインで成功率を上げる
 
@@ -228,4 +250,6 @@ Core2側のテストは、冒険と合わせて25件で、数秒で終わりま�
 
 ## 使ってみた感想
 
-<!-- Junさんの感想をここに書く -->
+サイコロの判断で有利になれる、コインという仕組みを入れました。そのコインをほかのゲームでも得られるように、カードゲームを足しました。
+
+これでゲーム同士につながりができ、今後ほかのゲームも足しやすくなりました。
