@@ -43,7 +43,7 @@ static void dai(int games, int a, int b) {
 // 引数は 試合数と、測る組(2人、4人のツーテンジャックなら 2 か 4、大富豪なら d)。組ごとに同時に動かせる
 int main(int, char** v) {
   const int n = atoi(v[1]);
-  if (v[2][0] == 'd') { dai(n, 1, 1); dai(n, 12, 1); dai(n, 30, 1); return 0; }
+  if (v[2][0] == 'd') { dai(n, 1, 1); dai(n, 10, 1); dai(n, 30, 1); return 0; }
   const int p = atoi(v[2]);
   ttj(p, n, 0, 0); ttj(p, n, 24, 0); ttj(p, n, 24, 24); ttj(p, n, 0, 24);
 }
