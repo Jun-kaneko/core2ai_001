@@ -1,0 +1,5 @@
+{
+  "port": 8765,
+  "model": "gemma2:9b",
+  "key": "ここに16文字以上の合言葉(tools/setup.py が作る)"
+}

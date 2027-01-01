@@ -1,0 +1,10 @@
+.pio/
+.DS_Store
+__pycache__/
+# 自分の環境だけの値。見本は *.example
+platformio_local.ini
+include/secrets.h
+relay/config.json
+# 試し遊びの記録と、撮ったままの画面
+runs/
+backup/
