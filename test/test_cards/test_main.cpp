@@ -66,30 +66,33 @@ void test_ttj_strength() {
 }
 
 // think を使う人と、でたらめに出す人の対戦
-static int playTtj(int thinker, int samples) {
+// 勝てば1、同点の1位なら0
+static int playTtj(int players, int thinker, int samples) {
   TwoTenJack g;
-  g.start(below(3, rnd), below(2, rnd), rnd);
+  g.start(players, below(3, rnd), below(players, rnd), rnd);
   int tricks = 0;
   while (!g.over()) {
     if (g.trickDone()) {
       g.collect();
       ++tricks;
-      TEST_ASSERT_EQUAL(count(g.hand(0)), count(g.hand(1)));
+      for (int i = 1; i < players; ++i) TEST_ASSERT_EQUAL(count(g.hand(0)), count(g.hand(i)));
       continue;
     }
     const int c = g.turn() == thinker ? g.think(rnd, samples) : pick(g.legal(), rnd);
     TEST_ASSERT_TRUE(g.play(c));
     TEST_ASSERT_FALSE(g.play(c));
   }
-  TEST_ASSERT_EQUAL(26, tricks);
-  TEST_ASSERT_EQUAL(0, g.points(0) + g.points(1));
-  return g.points(thinker);
+  TEST_ASSERT_EQUAL(52 / players, tricks);
+  int sum = 0, tops = 0;
+  for (int i = 0; i < players; ++i) sum += g.points(i), tops += g.place(i) == 1;
+  TEST_ASSERT_EQUAL(0, sum);
+  return g.place(thinker) > 1 ? -1 : tops == 1;
 }
 
 void test_ttj_follow() {
   for (int i = 0; i < 300; ++i) {
     TwoTenJack g;
-    g.start(Club, 0, rnd);
+    g.start(2, Club, 0, rnd);
     TEST_ASSERT_TRUE(g.legal() == g.hand(0));
     const int lead = pick(g.legal(), rnd);
     g.play(lead);
@@ -102,12 +105,19 @@ void test_ttj_follow() {
 void test_ttj_strength_of_player() {
   int wins = 0, draws = 0;
   for (int i = 0; i < 300; ++i) {
-    const int p = playTtj(i % 2, 20);
+    const int p = playTtj(2, i % 2, 20);
     wins += p > 0;
     draws += p == 0;
   }
   printf("ツーテンジャック: でたらめな相手に300戦 %d勝 %d分\n", wins, draws);
   TEST_ASSERT_TRUE(wins > 180);
+}
+
+void test_ttj_four_players() {
+  int wins = 0;
+  for (int i = 0; i < 400; ++i) wins += playTtj(4, i % 4, 20) == 1;
+  printf("ツーテンジャック4人: でたらめな3人に400戦 %d勝\n", wins);
+  TEST_ASSERT_TRUE(wins > 140);  // 同じ強さなら100
 }
 
 // 手札を決めて始める。足りない分は、ほかの人に適当に配る
@@ -142,6 +152,54 @@ void test_daifugo_shapes() {
   TEST_ASSERT_FALSE(g.fits(of({make(6, Heart)}), p));  // 持っていない
   TEST_ASSERT_FALSE(g.fits(0, p));
   TEST_ASSERT_TRUE(g.fits(of({J}), p) && p.power == 13);
+}
+
+// 選ぶのを助ける仕組みを、すべての組み合わせと比べる
+static void checkHelp(const Daifugo& g) {
+  int card[20], n = 0;
+  const Set hand = g.hand(g.turn());
+  for (Set s = hand; s; s &= s - 1) card[n++] = lowest(s);
+  if (n > 11) return;
+  Set legal[2048];
+  int m = 0;
+  Set all = 0;
+  Play p;
+  for (int k = 1; k < 1 << n; ++k) {
+    Set s = 0;
+    for (int i = 0; i < n; ++i)
+      if (k >> i & 1) s |= only(card[i]);
+    if (g.fits(s, p)) legal[m++] = s, all |= s;
+  }
+  TEST_ASSERT_TRUE(g.usable() == all);
+  for (int k = 1; k < 1 << n; k += 7) {
+    Set s = 0;
+    for (int i = 0; i < n; ++i)
+      if (k >> i & 1) s |= only(card[i]);
+    bool found = false;
+    for (int i = 0; i < m && !found; ++i) found = !(s & ~legal[i]);
+    TEST_ASSERT_TRUE(g.partOfPlay(s) == found);
+  }
+  for (Set s = all; s; s &= s - 1) {
+    const Set pair = g.suggest(lowest(s));
+    TEST_ASSERT_TRUE(pair & s & -s);
+    if (g.field().cards && lowest(s) != kJoker) TEST_ASSERT_TRUE(g.fits(pair, p));
+  }
+}
+
+void test_daifugo_help() {
+  int fields = 0, runs = 0;
+  for (int i = 0; i < 150; ++i) {
+    Daifugo g;
+    g.deal(rnd);
+    while (!g.over()) {
+      checkHelp(g);
+      fields += g.field().size > 1;
+      runs += g.field().run;
+      g.play(g.think(rnd, 1));
+    }
+  }
+  printf("選ぶ助け: 2枚以上の場%d回、階段の場%d回\n", fields, runs);
+  TEST_ASSERT_TRUE(fields > 100 && runs > 20);
 }
 
 static void must(Daifugo& g, Set s) {
@@ -239,7 +297,9 @@ int main() {
   RUN_TEST(test_ttj_strength);
   RUN_TEST(test_ttj_follow);
   RUN_TEST(test_ttj_strength_of_player);
+  RUN_TEST(test_ttj_four_players);
   RUN_TEST(test_daifugo_shapes);
+  RUN_TEST(test_daifugo_help);
   RUN_TEST(test_daifugo_eight_and_revolution);
   RUN_TEST(test_daifugo_games_and_exchange);
   RUN_TEST(test_daifugo_strength);

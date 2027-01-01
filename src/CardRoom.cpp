@@ -13,7 +13,7 @@ namespace {
 using feedback::Effect;
 using ui::Rect;
 
-CardGame* const games[] = {&twoTenJackGame(), &daifugoGame()};
+CardGame* const games[] = {&twoTenJackGame(4), &twoTenJackGame(2), &daifugoGame()};
 constexpr int kGames = sizeof(games) / sizeof(games[0]);
 
 enum class At { Menu, Playing, Result };
@@ -29,7 +29,7 @@ constexpr Rect kLeft = {12, 186, 144, 46};
 constexpr Rect kRight = {164, 186, 144, 46};
 constexpr Rect kAskLeft = {24, 140, 132, 46};
 constexpr Rect kAskRight = {164, 140, 132, 46};
-Rect row(int i) { return {8, 48 + i * 64, 304, 58}; }
+Rect row(int i) { return {8, 42 + i * 57, 304, 53}; }
 
 void go(At a) {
   at = a;
@@ -126,10 +126,10 @@ void draw(M5Canvas& c) {
     for (int i = 0; i < kGames; ++i) {
       const Rect r = row(i);
       c.fillRoundRect(r.x, r.y, r.w, r.h, 8, cardart::kTable);
-      ui::text(c, games[i]->title(), r.x + 12, r.y + 19, 24, ui::kWhite, middle_left);
-      ui::text(c, games[i]->prize(), r.x + 12, r.y + 44, 16, ui::kAccent, middle_left);
+      ui::text(c, games[i]->title(), r.x + 12, r.y + 17, 24, ui::kWhite, middle_left);
+      ui::text(c, games[i]->prize(), r.x + 12, r.y + 40, 16, ui::kAccent, middle_left);
     }
-    ui::text(c, "負けてもコインは減りません", 160, 204, 16, ui::kSub);
+    ui::text(c, "負けてもコインは減りません", 160, 225, 16, ui::kSub);
     return;
   }
   ui::text(c, game->title(), 160, 20, 20, ui::kSub);

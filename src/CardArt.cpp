@@ -32,6 +32,23 @@ void suit(M5Canvas& c, int s, int x, int y, int size) {
   }
 }
 
+static const char* const kRanks[] = {"A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"};
+
+void cell(M5Canvas& c, int card, int x, int y, int w, int h, Look look) {
+  c.fillRoundRect(x, y, w, h, 5, look == Look::Dim ? 0x6D6D55u : look == Look::Chosen ? 0xFFDB00u : 0xFFFFFFu);
+  if (look == Look::Chosen)
+    for (int i = 0; i < 3; ++i) c.drawRoundRect(x + i, y + i, w - 2 * i, h - 2 * i, 5, 0xFF6D00u);
+  const int mid = y + h / 2;
+  if (card == cards::kJoker) {
+    ui::text(c, "JO", x + w / 2, mid - 10, 20, 0x6D00AAu);
+    ui::text(c, "KER", x + w / 2, mid + 10, 20, 0x6D00AAu);
+    return;
+  }
+  const int s = cards::suitOf(card);
+  ui::text(c, kRanks[cards::rankOf(card) - 1], x + w / 2, mid - 10, 24, s == cards::Diamond || s == cards::Heart ? 0xDB0000u : 0x000000u);
+  suit(c, s, x + w / 2, mid + 12, 16);
+}
+
 void face(M5Canvas& c, int card, int x, int y, int w, int h, bool dim) {
   c.fillRoundRect(x, y, w, h, 4, dim ? 0x92926Du : 0xFFFFFFu);
   c.drawRoundRect(x, y, w, h, 4, 0x494955u);
@@ -42,7 +59,6 @@ void face(M5Canvas& c, int card, int x, int y, int w, int h, bool dim) {
     if (w > 34) c.fillCircle(x + w - 12, y + h - 14, 7, 0x6D00AAu);
     return;
   }
-  static const char* const kRanks[] = {"A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"};
   const int s = cards::suitOf(card);
   const uint32_t color = s == cards::Diamond || s == cards::Heart ? 0xDB0000u : 0x000000u;
   ui::text(c, kRanks[cards::rankOf(card) - 1], x + 10, y + 11, 16, color);

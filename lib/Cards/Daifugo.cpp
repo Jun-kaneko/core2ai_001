@@ -193,9 +193,56 @@ int Daifugo::list(Set hand, Play* out) const {
   return n;
 }
 
-bool Daifugo::canPlayAny() const {
+bool Daifugo::partOfPlay(Set chosen, const Play* plays, int n) const {
+  const Set hand = _hand[_turn], plain = chosen & ~only(kJoker);
+  if (!chosen || (chosen & ~hand)) return false;
+  const bool joker = hand >> kJoker & 1, withJoker = chosen != plain;
+  Play p;
+  p.size = 1;
+  p.power = 13;
+  if (!plain && stronger(p)) return true;
+  if (!_field.run)
+    for (p.power = 0; p.power < 13; ++p.power) {
+      const Set same = hand & sameRank(p.power);
+      if (!same || (plain & ~same)) continue;
+      const int least = count(chosen) + (withJoker && !plain), most = count(same) + joker;
+      p.size = _field.cards ? _field.size : least;
+      if (p.size >= least && p.size <= most && stronger(p)) return true;
+    }
+  // ジョーカーは、組の中のまだ選んでいない札の代わりにもできる
+  for (int i = 0; i < n; ++i)
+    if (plays[i].run && !(plain & ~plays[i].cards) && (!withJoker || plays[i].size > count(plain))) return true;
+  return false;
+}
+
+bool Daifugo::partOfPlay(Set chosen) const {
   Play plays[kMaxPlays];
-  return list(_hand[_turn], plays) > 0;
+  return partOfPlay(chosen, plays, list(_hand[_turn], plays));
+}
+
+Set Daifugo::usable() const {
+  Play plays[kMaxPlays];
+  const int n = list(_hand[_turn], plays);
+  Set out = 0;
+  for (Set s = _hand[_turn]; s; s &= s - 1)
+    if (partOfPlay(s & -s, plays, n)) out |= s & -s;
+  return out;
+}
+
+Set Daifugo::suggest(int card) const {
+  const Set me = only(card), hand = _hand[_turn];
+  if (!_field.cards || _field.size == 1 || card == kJoker) return me;
+  if (!_field.run) {
+    const Set others = hand & sameRank(powerOf(card)) & ~me;
+    const Set s = me | first(others, _field.size - 1);
+    return count(s) < _field.size ? s | (hand & only(kJoker)) : s;
+  }
+  Play plays[kMaxPlays];
+  const int n = list(hand, plays);
+  Set best = me;
+  for (int i = 0; i < n; ++i)
+    if ((plays[i].cards & me) && (best == me || (best >> kJoker & 1 && !(plays[i].cards >> kJoker & 1)))) best = plays[i].cards;
+  return best;
 }
 
 int Daifugo::next(int from) const {

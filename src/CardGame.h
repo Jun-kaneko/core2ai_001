@@ -17,5 +17,5 @@ class CardGame {
   virtual const char* detail() const = 0;
 };
 
-CardGame& twoTenJackGame();
+CardGame& twoTenJackGame(int players);  // 2 か 4
 CardGame& daifugoGame();

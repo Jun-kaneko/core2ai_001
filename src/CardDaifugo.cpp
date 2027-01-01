@@ -13,9 +13,9 @@ using feedback::Effect;
 constexpr int kSamples = 10;
 constexpr uint32_t kThinkMs = 800;
 constexpr uint32_t kClearMs = 1000;  // 場が流れる前に、出た札を見せる時間
-constexpr int kW = 40, kH = 62, kHandY = 174, kRaise = 12;
-constexpr ui::Rect kPass = {6, 126, 84, 32};
-constexpr ui::Rect kPut = {230, 126, 84, 32};
+constexpr int kW = 40, kH = 62;
+constexpr ui::Rect kPass = {4, 98, 86, 36};
+constexpr ui::Rect kPut = {230, 98, 86, 36};
 constexpr const char* kNames[] = {"あなた", "A", "B", "C"};
 constexpr const char* kPlaces[] = {"", "大富豪", "富豪", "貧民", "大貧民"};
 
@@ -34,6 +34,7 @@ class DaifugoGame : public CardGame {
     _note = "";
     for (bool& p : _passed) p = false;
     _at = millis();
+    refresh();
   }
 
   void update(int x, int y) override {
@@ -46,12 +47,14 @@ class DaifugoGame : public CardGame {
       _exchange = false;
       _chosen = 0;
       _at = millis();
+      refresh();
       return;
     }
     const uint32_t t = millis() - _at;
     if (_clearing) {
       if (t < kClearMs) return;
       _clearing = false;
+      refresh();
       _shown = Daifugo::Play();
       _shownBy = -1;
       _note = "";
@@ -70,7 +73,6 @@ class DaifugoGame : public CardGame {
     } else if (kPut.has(x, y)) {
       Daifugo::Play p;
       if (!_game.fits(_chosen, p)) return feedback::play(Effect::Error);
-      _chosen = 0;
       put(p);
     }
   }
@@ -96,43 +98,51 @@ class DaifugoGame : public CardGame {
     for (int i = 1; i < 4; ++i) {
       const int x = 4 + (i - 1) * 105;
       const bool now = !_exchange && !_clearing && _game.turn() == i && !finished();
-      c.fillRoundRect(x, 3, 102, 40, 6, now ? 0x6D4900u : ui::kBg);
-      ui::text(c, kNames[i], x + 14, 23, 20, ui::kWhite);
+      c.fillRoundRect(x, 2, 102, 26, 6, now ? 0x6D4900u : ui::kBg);
+      ui::text(c, kNames[i], x + 12, 15, 20, ui::kWhite);
       if (_game.place(i)) {
-        ui::text(c, kPlaces[_game.place(i)], x + 62, 23, 16, ui::kAccent);
+        ui::text(c, kPlaces[_game.place(i)], x + 60, 15, 16, ui::kAccent);
       } else {
         snprintf(buf, sizeof(buf), "%d枚", count(_game.hand(i)));
-        ui::text(c, buf, x + 62, _passed[i] ? 14 : 23, 16, ui::kWhite);
-        if (_passed[i]) ui::text(c, "パス", x + 62, 32, 16, ui::kSub);
+        ui::text(c, buf, x + 42, 15, 16, ui::kWhite);
+        if (_passed[i]) ui::text(c, "パス", x + 80, 15, 16, ui::kSub);
       }
     }
+    const char* status = "";
     if (_exchange) {
-      drawRow(c, _game.received(), 0, 160, 56, 0);
-      ui::text(c, "もらった札", 60, 86, 16, ui::kWhite);
+      drawRow(c, _game.received());
+      ui::text(c, "もらった札", 52, 62, 16, ui::kWhite);
       snprintf(buf, sizeof(buf), "渡す札を%d枚", _game.giving());
-      ui::text(c, _game.giving() ? buf : "交換しました", 160, 142, 16, ui::kAccent);
-      ui::button(c, kPut, _game.giving() ? "渡す" : "始める", 20, 0x246D49u);
+      status = _game.giving() ? buf : "交換しました";
+      const bool ok = count(_chosen) == _game.giving();
+      ui::button(c, kPut, _game.giving() ? "渡す" : "始める", 24, ok ? 0x246D49u : 0x242424u, ok ? ui::kWhite : 0x6D6D55u);
     } else {
       if (_shown.cards) {
-        drawRow(c, _shown.cards, 0, 160, 54, 0);
-        snprintf(buf, sizeof(buf), "%s", kNames[_shownBy]);
-        ui::text(c, buf, 6, 62, 16, ui::kSub, middle_left);
+        drawRow(c, _shown.cards);
+        ui::text(c, kNames[_shownBy], 6, 40, 16, ui::kSub, middle_left);
       }
-      if (*_note) ui::text(c, _note, 314, 62, 16, ui::kAccent, middle_right);
-      if (_game.revolution()) ui::text(c, "革命中", 314, 84, 16, ui::kBad, middle_right);
-      const bool mine = _game.turn() == 0 && !_clearing;
-      if (mine) {
+      if (_game.revolution()) ui::text(c, "革命中", 316, 40, 16, ui::kBad, middle_right);
+      const bool field = _game.field().cards != 0;
+      if (myTurn()) {
         Daifugo::Play p;
         const bool ok = _game.fits(_chosen, p);
-        ui::button(c, kPass, "パス", 20, _game.field().cards ? ui::kPanel : 0x242424u, _game.field().cards ? ui::kWhite : 0x6D6D55u);
-        ui::button(c, kPut, "出す", 20, ok ? 0x246D49u : 0x242424u, ok ? ui::kWhite : 0x6D6D55u);
-        ui::text(c, _game.field().cards ? "あなたの番" : "好きに出せます", 160, 142, 16, ui::kAccent);
-      } else {
+        ui::button(c, kPass, "パス", 24, !field ? 0x242424u : _usable ? ui::kPanel : 0x6D4900u, field ? ui::kWhite : 0x6D6D55u);
+        ui::button(c, kPut, "出す", 24, ok ? 0x246D49u : 0x242424u, ok ? ui::kWhite : 0x6D6D55u);
+        status = !_usable ? "出せる札なし" : field ? "あなたの番" : "好きに出せます";
+      } else if (!_clearing) {
         snprintf(buf, sizeof(buf), "%sの番", kNames[_game.turn()]);
-        if (!_clearing) ui::text(c, buf, 160, 142, 16, ui::kWhite);
+        status = buf;
       }
+      if (*_note) status = _note;
     }
-    drawRow(c, _game.hand(0), _chosen, 160, kHandY, kRaise);
+    ui::text(c, status, 160, 116, 16, ui::kAccent);
+    int i = 0;
+    for (Set s = _game.hand(0); s; s &= s - 1, ++i) {
+      const ui::Rect r = place(i);
+      const Set me = s & -s;
+      cardart::cell(c, lowest(s), r.x, r.y, r.w, r.h,
+                    _chosen & me ? cardart::Look::Chosen : myTurn() && !(_usable & me) ? cardart::Look::Dim : cardart::Look::Plain);
+    }
   }
 
   bool finished() const override { return _game.over() && !_clearing; }
@@ -151,25 +161,49 @@ class DaifugoGame : public CardGame {
   }
 
  private:
-  static int step(int n) { return n <= 1 ? 0 : min(kW + 4, (308 - kW) / (n - 1)); }
+  bool myTurn() const { return !_exchange && !_clearing && !_game.over() && _game.turn() == 0; }
+  void refresh() { _usable = myTurn() ? _game.usable() : 0; }
 
-  void drawRow(M5Canvas& c, Set s, Set raised, int cx, int y, int raise) {
-    const int n = count(s), d = step(n);
-    int x = cx - (d * (n - 1) + kW) / 2;
-    for (; s; s &= s - 1, x += d)
-      cardart::face(c, lowest(s), x, raised & (s & -s) ? y - raise : y, kW, kH);
+  void drawRow(M5Canvas& c, Set s) {
+    const int n = count(s), d = n <= 1 ? 0 : min(kW + 4, (210 - kW) / (n - 1));
+    int x = 160 - (d * (n - 1) + kW) / 2;
+    for (; s; s &= s - 1, x += d) cardart::face(c, lowest(s), x, 32, kW, kH);
+  }
+
+  // 手札の i 番目の場所。指で選びやすいように、8枚以上なら2段に分けて重ねない
+  ui::Rect place(int i) const {
+    const int n = count(_game.hand(0));
+    if (n <= 7) return {160 - n * 45 / 2 + i * 45, 158, 43, 66};
+    const int cols = max(7, (n + 1) / 2), pitch = 316 / cols;
+    return {2 + i % cols * pitch, 138 + i / cols * 51, pitch - 2, 49};
   }
 
   void tapHand(int x, int y) {
-    if (y < kHandY - kRaise) return;
-    const Set hand = _game.hand(0);
-    const int n = count(hand), d = step(n);
-    const int left = 160 - (d * (n - 1) + kW) / 2;
-    if (!n || x < left || x >= left + d * (n - 1) + kW) return;
-    int i = d ? min(n - 1, (x - left) / d) : 0;
-    Set s = hand;
-    while (i--) s &= s - 1;
-    _chosen ^= s & -s;
+    int i = 0;
+    for (Set s = _game.hand(0); s; s &= s - 1, ++i) {
+      ui::Rect r = place(i);
+      r.w += 2;  // すき間に触れても選べるように
+      r.h += 2;
+      if (r.has(x, y)) return choose(s & -s);
+    }
+  }
+
+  void choose(Set card) {
+    if (_chosen & card) {
+      _chosen &= ~card;
+    } else if (_exchange) {
+      if (!_game.giving()) return;
+      if (count(_chosen) >= _game.giving()) _chosen &= _chosen - 1;
+      _chosen |= card;
+    } else if (!myTurn()) {
+      _chosen |= card;  // 待っている間に選んでおける
+    } else if (!(_usable & card)) {
+      return feedback::play(Effect::Error);
+    } else if (_chosen && _game.partOfPlay(_chosen | card)) {
+      _chosen |= card;
+    } else {
+      _chosen = _game.suggest(lowest(card));  // 前に選んだ札とは出せないので、選び直す
+    }
     feedback::play(Effect::Tap);
   }
 
@@ -179,6 +213,8 @@ class DaifugoGame : public CardGame {
     const auto& e = _game.last();
     _at = millis();
     _note = "";
+    _chosen &= _game.hand(0);
+    refresh();
     if (p.cards) {
       _shown = p;
       _shownBy = me;
@@ -196,13 +232,14 @@ class DaifugoGame : public CardGame {
       return;
     }
     _clearing = e.cleared || _game.over();
+    refresh();
     feedback::play(e.revolution ? Effect::Good : e.eight ? Effect::Page : p.cards ? Effect::Tap : Effect::Rattle);
   }
 
   Daifugo _game;
   Daifugo::Play _shown;  // 場に見せている札。流れたあとも少し残す
   int _shownBy = -1;
-  Set _chosen = 0;
+  Set _chosen = 0, _usable = 0;
   bool _passed[4] = {};
   bool _exchange = false, _clearing = false;
   const char* _note = "";

@@ -30,7 +30,10 @@ class Daifugo {
 
   // 選んだ札が今の場に出せるか。出せれば play に形を入れる
   bool fits(cards::Set chosen, Play& play) const;
-  bool canPlayAny() const;
+  // 選びかけの札を含む、出せる組があるか
+  bool partOfPlay(cards::Set chosen) const;
+  cards::Set usable() const;             // 今の番の人の、どれかの組に使える札
+  cards::Set suggest(int card) const;    // その札を含み、場の枚数にそろえた組。場が空か1枚なら、その札だけ
   void play(const Play& p);  // 空ならパス。場が空のときはパスできない
   struct Event {
     bool cleared = false, eight = false, revolution = false;
@@ -43,6 +46,7 @@ class Daifugo {
  private:
   static constexpr int kMaxPlays = 96;
   int list(cards::Set hand, Play* out) const;
+  bool partOfPlay(cards::Set chosen, const Play* plays, int n) const;
   bool stronger(const Play& p) const;
   Play quick(cards::Random random) const;
   cards::Set strongest(int player, int n) const;
