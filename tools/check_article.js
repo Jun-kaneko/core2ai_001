@@ -12,7 +12,7 @@ const toHtml = [mod, mod.default, mod.default && mod.default.default].find((f) =
   if (!m) return console.log("先頭の設定がありません"), process.exit(1);
   if (!/^published: false$/m.test(m[1])) bad.push("published: false ではない");
   const body = text.slice(m[0].length);
-  const html = await toHtml(body);
+  const html = await toHtml(body, { embedOrigin: "https://embed.zenn.studio" });  // カードと図を、Zennと同じ埋め込みにする
   const plain = body.replace(/^(`{3,})[\s\S]*?^\1$/gm, "");  // コードの中は見ない
 
   if (/^# /m.test(plain)) bad.push("見出しが # から始まっている");
