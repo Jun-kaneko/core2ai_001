@@ -8,7 +8,7 @@ published: false
 
 前回は、M5Stack Core2(Core2)とMacのOllamaで、毎回話が変わる冒険ゲームを作りました。
 
-https://zenn.dev/kanekonkon/articles/core2-ollama-adventure
+https://zenn.dev/kanekonkon/articles/9fd914cde56105
 
 このゲームでは、行動の成否をサイコロで決めます。今回は、このサイコロの判断に工夫を入れることにしました。
 
@@ -22,7 +22,7 @@ https://zenn.dev/kanekonkon/articles/core2-ollama-adventure
 次の内容は、前の記事を見てください。
 
 - [環境構築と、Core2への書き込み方](https://zenn.dev/kanekonkon/articles/392779a25a6629#%E7%92%B0%E5%A2%83%E6%A7%8B%E7%AF%89)
-- [冒険ゲームのしくみと動かし方](https://zenn.dev/kanekonkon/articles/core2-ollama-adventure)
+- [冒険ゲームのしくみと動かし方](https://zenn.dev/kanekonkon/articles/9fd914cde56105)
 
 ## できること
 
@@ -40,7 +40,7 @@ https://zenn.dev/kanekonkon/articles/core2-ollama-adventure
 
 https://github.com/Jun-kaneko/core2ai_001
 
-`article-2`は、この記事を書いた時点のコードに付けた目印です。はじめての場合は、次のように取得します。設定は[1回目の記事](https://zenn.dev/kanekonkon/articles/core2-ollama-adventure)と同じです。
+`article-2`は、この記事を書いた時点のコードに付けた目印です。はじめての場合は、次のように取得します。設定は[1回目の記事](https://zenn.dev/kanekonkon/articles/9fd914cde56105)と同じです。
 
 ```bash
 git clone -b article-2 https://github.com/Jun-kaneko/core2ai_001.git

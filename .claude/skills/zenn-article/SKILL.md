@@ -36,7 +36,7 @@ Zennに無い書き方(`<br>` 以外のHTMLタグ、GitHubの `> [!NOTE]` など
 ## この記事集の決まり
 
 - 先頭の設定は `title`、`emoji`、`type: "tech"`、`topics`(5つまで)、`published: false`。公開はJunさんが行う。
-- 正は `articles/`。Zennの編集画面では直さない。画像は `images/記事名/`。
+- 正は `articles/`。Junさんが本文をZennの画面へ貼って公開する(GitHub連携は使っていない)。1回目の公開先は https://zenn.dev/kanekonkon/articles/9fd914cde56105 (2027-01-02)。Zenn側で直した所があれば原稿にも写す。`published` は `false` のままにする(後で連携したときの二重公開を防ぐため)。画像は `images/記事名/`。
 - 前の記事に書いてあることは、くり返さず、その見出しへのリンクで案内する。
 - 日本語で、短く平易な文にする。「中継」ではなく「中継プログラム」と書く。
 - Wi-Fiの情報、合言葉、IPアドレス、Macの名前、ポート名、ユーザー名入りのパスを入れない。
