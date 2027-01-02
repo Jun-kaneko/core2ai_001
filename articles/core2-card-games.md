@@ -148,6 +148,8 @@ def need_of(scene, coins=0):
 使うのは、自分に見えている札と、相手の手札の枚数だけです。本当の手札は見ていないので、ずるにはなりません。
 実際のゲームの札は動かさず、頭の中だけで配るようなものです。くり返すたびに、別の配り方になります。
 
+次は、2の処理のコードです。
+
 ```cpp:lib/Cards/TwoTenJack.cpp
     for (Set s = ok; s; s &= s - 1) {
       const int first = lowest(s);
